@@ -1,0 +1,24 @@
+# Android / Gradle build outputs & secrets
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.apks
+*.aab
+*.xapk
+Official Regain.xapk
+
+# Internal planning docs & logs
+docs/
+*.log
+*.hprof
+
+# OS / IDE clutter
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

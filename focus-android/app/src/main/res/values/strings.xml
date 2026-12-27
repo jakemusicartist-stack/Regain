@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Regain</string>
+    <string name="accessibility_service_label">Regain Guard Engine</string>
+    <string name="accessibility_service_description">Detects blocked apps, Shorts/Reels feeds, distracted YouTube playback, and blocked sites locally on your device. Nothing leaves your phone.</string>
+    <string name="notification_service_label">Regain Notification Batching</string>
+    <string name="device_admin_description">Prevents accidental one-tap uninstallation while Uninstall Protection is enabled. Can be released via Settings or the 10-second Emergency Hold-to-Exit.</string>
+    <string name="widget_goal_label">Regain Goal</string>
+    <string name="widget_goal_desc">Daily focus telemetry ring and quick session launch</string>
+    <string name="widget_streak_label">Regain Streak</string>
+    <string name="widget_streak_desc">7-day streak ribbon and active freeze count</string>
+    <string name="widget_usage_label">Screen Time Summary</string>
+    <string name="widget_usage_desc">Today\'s screen time and top distracting apps</string>
+</resources>

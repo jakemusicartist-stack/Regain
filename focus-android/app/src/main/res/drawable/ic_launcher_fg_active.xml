@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Side pixel ears / arms -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M29,47 h6 v11 h-6 z M73,47 h6 v11 h-6 z" />
+    <!-- Blocky pixel feet -->
+    <path
+        android:fillColor="#15803D"
+        android:pathData="M37,68 h6 v8 h-6 z M46,68 h6 v8 h-6 z M56,68 h6 v8 h-6 z M65,68 h6 v8 h-6 z" />
+    <!-- Main 3D shaded green cubic mascot body -->
+    <path android:pathData="M37,36 h34 q3,0 3,3 v27 q0,3 -3,3 h-34 q-3,0 -3,-3 v-27 q0,-3 3,-3 z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="36"
+                android:endX="74"
+                android:endY="69"
+                android:startColor="#86EFAC"
+                android:centerColor="#5CE65C"
+                android:endColor="#16A34A" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#40FFFFFF"
+        android:pathData="M37,37 h34 v2.5 h-34 z" />
+    <!-- Happy cheering pixel eyes -->
+    <path
+        android:fillColor="#07130A"
+        android:pathData="M41.5,48 h6 v4 h-6 z M60.5,48 h6 v4 h-6 z" />
+    <!-- Streak celebration amber pixel sparkles -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M30,30 h4 v4 h-4 z M74,29 h4 v4 h-4 z M74,73 h3.5 v3.5 h-3.5 z" />
+</vector>

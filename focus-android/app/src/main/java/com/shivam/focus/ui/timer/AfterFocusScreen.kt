@@ -81,7 +81,7 @@ fun AfterFocusScreen(
                 Spacer(Modifier.height(20.dp))
                 Text(
                     text = when {
-                        aborted -> "Session Aborted"
+                        aborted -> "Session Ended Early"
                         credited -> "Session Completed"
                         else -> "Session Ended"
                     },
@@ -93,7 +93,12 @@ fun AfterFocusScreen(
                     text = "%02d:%02d • %s".format(
                         durationSec / 60,
                         durationSec % 60,
-                        if (aborted) "0 streak credit" else if (credited) "Added to daily goal" else "Under 60s"
+                        when {
+                            aborted && durationSec >= 60 -> "Counted in focused time • 0 streak credit"
+                            aborted -> "Under 60s • 0 streak credit"
+                            credited -> "Added to daily goal"
+                            else -> "Under 60s"
+                        }
                     ),
                     style = MaterialTheme.typography.bodyLarge.tabular(),
                     color = FocusColors.TextSecondary,

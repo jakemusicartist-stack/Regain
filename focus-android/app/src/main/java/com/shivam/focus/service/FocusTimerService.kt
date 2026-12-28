@@ -1,16 +1,27 @@
 package com.shivam.focus.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.glance.appwidget.updateAll
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.R
 import com.shivam.focus.data.db.FocusModeType
 import com.shivam.focus.data.db.FocusSessionEntity
+import com.shivam.focus.domain.StreakCalculator
 import com.shivam.focus.ui.MainActivity
+import com.shivam.focus.widget.FocusGoalWidget
+import com.shivam.focus.widget.StreakRibbonWidget
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +73,42 @@ class FocusTimerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioEngine = AmbientAudioEngine()
     private var tickJob: Job? = null
+    private var accumulatedWorkMs: Long = 0L
+    private var segmentStartRealtimeMs: Long = 0L
+    private var phaseStartRealtimeMs: Long = 0L
+    private var phaseAccumulatedMs: Long = 0L
+    private var sessionSaved: Boolean = false
+
+    private fun currentWorkElapsedSec(state: TimerLiveState): Int {
+        val activeMs = if (state.isRunning && !state.isPaused && state.phase == PomodoroPhase.WORK && segmentStartRealtimeMs > 0L) {
+            (SystemClock.elapsedRealtime() - segmentStartRealtimeMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return ((accumulatedWorkMs + activeMs) / 1000L).toInt().coerceAtLeast(state.totalWorkElapsedSec)
+    }
+
+    private fun currentPhaseElapsedSec(state: TimerLiveState): Int {
+        val activeMs = if (state.isRunning && !state.isPaused && phaseStartRealtimeMs > 0L) {
+            (SystemClock.elapsedRealtime() - phaseStartRealtimeMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return ((phaseAccumulatedMs + activeMs) / 1000L).toInt()
+    }
+
+    private fun commitActiveTimers(state: TimerLiveState, nowRealtime: Long = SystemClock.elapsedRealtime()) {
+        if (!state.isPaused) {
+            if (phaseStartRealtimeMs > 0L) {
+                phaseAccumulatedMs += (nowRealtime - phaseStartRealtimeMs).coerceAtLeast(0L)
+            }
+            if (state.phase == PomodoroPhase.WORK && segmentStartRealtimeMs > 0L) {
+                accumulatedWorkMs += (nowRealtime - segmentStartRealtimeMs).coerceAtLeast(0L)
+            }
+        }
+        phaseStartRealtimeMs = 0L
+        segmentStartRealtimeMs = 0L
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -131,6 +178,12 @@ class FocusTimerService : Service() {
         soundKey: String
     ) {
         val now = System.currentTimeMillis()
+        val nowRealtime = SystemClock.elapsedRealtime()
+        accumulatedWorkMs = 0L
+        phaseAccumulatedMs = 0L
+        segmentStartRealtimeMs = nowRealtime
+        phaseStartRealtimeMs = nowRealtime
+        sessionSaved = false
         FocusTimerStateHolder.update {
             TimerLiveState(
                 isRunning = true,
@@ -170,20 +223,23 @@ class FocusTimerService : Service() {
 
                 when (cur.mode) {
                     FocusModeType.STOPWATCH -> {
+                        val realElapsed = currentPhaseElapsedSec(cur)
+                        val realWork = currentWorkElapsedSec(cur)
                         val next = cur.copy(
-                            elapsedSec = cur.elapsedSec + 1,
-                            totalWorkElapsedSec = cur.totalWorkElapsedSec + 1
+                            elapsedSec = realElapsed,
+                            totalWorkElapsedSec = realWork
                         )
                         FocusTimerStateHolder.update { next }
                         updateForegroundNotification(next)
                     }
                     FocusModeType.COUNTDOWN -> {
-                        val nextRem = (cur.remainingSec - 1).coerceAtLeast(0)
-                        val nextElapsed = cur.elapsedSec + 1
+                        val realElapsed = currentPhaseElapsedSec(cur)
+                        val nextRem = (cur.plannedSec - realElapsed).coerceAtLeast(0)
+                        val realWork = currentWorkElapsedSec(cur)
                         val next = cur.copy(
                             remainingSec = nextRem,
-                            elapsedSec = nextElapsed,
-                            totalWorkElapsedSec = cur.totalWorkElapsedSec + 1
+                            elapsedSec = realElapsed,
+                            totalWorkElapsedSec = realWork
                         )
                         FocusTimerStateHolder.update { next }
                         updateForegroundNotification(next)
@@ -193,12 +249,13 @@ class FocusTimerService : Service() {
                         }
                     }
                     FocusModeType.POMODORO -> {
-                        val nextRem = (cur.remainingSec - 1).coerceAtLeast(0)
-                        val addWork = if (cur.phase == PomodoroPhase.WORK) 1 else 0
+                        val realPhaseElapsed = currentPhaseElapsedSec(cur)
+                        val nextRem = (cur.plannedSec - realPhaseElapsed).coerceAtLeast(0)
+                        val realWork = currentWorkElapsedSec(cur)
                         val next = cur.copy(
                             remainingSec = nextRem,
-                            elapsedSec = cur.elapsedSec + 1,
-                            totalWorkElapsedSec = cur.totalWorkElapsedSec + addWork
+                            elapsedSec = realPhaseElapsed,
+                            totalWorkElapsedSec = realWork
                         )
                         FocusTimerStateHolder.update { next }
                         updateForegroundNotification(next)
@@ -212,6 +269,12 @@ class FocusTimerService : Service() {
     }
 
     private fun advancePomodoroPhase(cur: TimerLiveState) {
+        val nowRealtime = SystemClock.elapsedRealtime()
+        commitActiveTimers(cur, nowRealtime)
+        val totalWorkSec = (accumulatedWorkMs / 1000L).toInt().coerceAtLeast(cur.totalWorkElapsedSec)
+        phaseAccumulatedMs = 0L
+        phaseStartRealtimeMs = if (cur.isPaused) 0L else nowRealtime
+
         if (cur.phase == PomodoroPhase.WORK) {
             val doneCycles = cur.completedCycles + 1
             val isLong = doneCycles % cur.cyclesBeforeLong == 0
@@ -223,19 +286,24 @@ class FocusTimerService : Service() {
                 phase = nextPhase,
                 completedCycles = doneCycles,
                 remainingSec = breakSec,
-                plannedSec = breakSec
+                plannedSec = breakSec,
+                elapsedSec = 0,
+                totalWorkElapsedSec = totalWorkSec
             )
             FocusTimerStateHolder.update { updated }
             updateForegroundNotification(updated)
         } else {
             val workSec = cur.workMinutes * 60
+            segmentStartRealtimeMs = if (cur.isPaused) 0L else nowRealtime
             val updated = cur.copy(
                 phase = PomodoroPhase.WORK,
                 remainingSec = workSec,
-                plannedSec = workSec
+                plannedSec = workSec,
+                elapsedSec = 0,
+                totalWorkElapsedSec = totalWorkSec
             )
             FocusTimerStateHolder.update { updated }
-            audioEngine.start(updated.ambientSoundKey)
+            if (!cur.isPaused) audioEngine.start(updated.ambientSoundKey)
             updateForegroundNotification(updated)
         }
     }
@@ -251,9 +319,24 @@ class FocusTimerService : Service() {
         if (!cur.isRunning) return
         // Strict Mode disallows pausing during active work (breaks can be stopped cleanly)
         if (cur.strictMode && cur.phase == PomodoroPhase.WORK && !cur.isPaused) return
+        val nowRealtime = SystemClock.elapsedRealtime()
         val nextPaused = !cur.isPaused
-        FocusTimerStateHolder.update { it.copy(isPaused = nextPaused) }
-        if (nextPaused) audioEngine.stop() else if (cur.phase == PomodoroPhase.WORK) audioEngine.start(cur.ambientSoundKey)
+        if (nextPaused) {
+            commitActiveTimers(cur, nowRealtime)
+            audioEngine.stop()
+        } else {
+            phaseStartRealtimeMs = nowRealtime
+            if (cur.phase == PomodoroPhase.WORK) {
+                segmentStartRealtimeMs = nowRealtime
+                audioEngine.start(cur.ambientSoundKey)
+            }
+        }
+        FocusTimerStateHolder.update {
+            it.copy(
+                isPaused = nextPaused,
+                totalWorkElapsedSec = (accumulatedWorkMs / 1000L).toInt().coerceAtLeast(it.totalWorkElapsedSec)
+            )
+        }
         updateForegroundNotification(FocusTimerStateHolder.state.value)
     }
 
@@ -268,9 +351,12 @@ class FocusTimerService : Service() {
             return
         }
 
-        val workDurationSec = cur.totalWorkElapsedSec.coerceAtLeast(
-            if (cur.mode == FocusModeType.STOPWATCH) cur.elapsedSec else 0
+        val nowRealtime = SystemClock.elapsedRealtime()
+        val workDurationSec = currentWorkElapsedSec(cur).coerceAtLeast(
+            if (cur.mode == FocusModeType.STOPWATCH) currentPhaseElapsedSec(cur) else 0
         )
+        commitActiveTimers(cur, nowRealtime)
+        sessionSaved = true
         val countedComplete = !aborted && workDurationSec >= 60
         if (countedComplete) {
             audioEngine.playCompletionChime()
@@ -284,8 +370,16 @@ class FocusTimerService : Service() {
         }
 
         serviceScope.launch {
+            val today = LocalDate.now().toEpochDay()
+            val repo = FocusApplication.instance.container.repository
+            val goalMin = runCatching { FocusApplication.instance.container.prefs.getSnapshot().dailyGoalMinutes }.getOrDefault(0)
+            val prevTodayMin = runCatching {
+                val before = FocusApplication.instance.container.db.focusSessionDao().getAllOnce()
+                StreakCalculator.creditedFocusSecondsForDay(before, today) / 60
+            }.getOrDefault(0)
+
             val savedId = runCatching {
-                FocusApplication.instance.container.repository.recordSession(
+                repo.recordSession(
                     FocusSessionEntity(
                         mode = cur.mode.name,
                         startTimeMs = cur.startTimeMs.takeIf { it > 0L } ?: (now - workDurationSec * 1000L),
@@ -300,6 +394,16 @@ class FocusTimerService : Service() {
                     )
                 )
             }.getOrNull()
+
+            if (countedComplete && goalMin > 0 && prevTodayMin < goalMin) {
+                val newTodayMin = prevTodayMin + (workDurationSec / 60)
+                if (newTodayMin >= goalMin) {
+                    postGoalReachedNotification(newTodayMin, goalMin)
+                }
+            }
+
+            runCatching { FocusGoalWidget().updateAll(applicationContext) }
+            runCatching { StreakRibbonWidget().updateAll(applicationContext) }
 
             FocusTimerStateHolder.update {
                 TimerLiveState(
@@ -332,6 +436,31 @@ class FocusTimerService : Service() {
                 runCatching { stopService(Intent(this@FocusTimerService, FocusFloatingBubbleService::class.java)) }
             }
         }
+    }
+
+    private fun postGoalReachedNotification(focusedMin: Int, goalMin: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            GOAL_NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, FocusApplication.CHANNEL_ALERTS)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Daily Focus Goal Hit!")
+            .setContentText("You focused ${focusedMin}m today (goal: ${goalMin}m). Streak secured.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { NotificationManagerCompat.from(this).notify(GOAL_NOTIFICATION_ID, notif) }
     }
 
     private fun updateForegroundNotification(state: TimerLiveState) {
@@ -374,12 +503,45 @@ class FocusTimerService : Service() {
     override fun onDestroy() {
         tickJob?.cancel()
         audioEngine.stop()
+        val cur = FocusTimerStateHolder.state.value
+        if (cur.isRunning && !sessionSaved) {
+            val workDurationSec = currentWorkElapsedSec(cur)
+            if (workDurationSec >= 60) {
+                val now = System.currentTimeMillis()
+                val plannedTotalSec = when (cur.mode) {
+                    FocusModeType.POMODORO -> cur.workMinutes * 60 * cur.completedCycles.coerceAtLeast(1)
+                    FocusModeType.COUNTDOWN -> cur.plannedSec
+                    FocusModeType.STOPWATCH -> workDurationSec
+                }
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    runCatching {
+                        FocusApplication.instance.container.repository.recordSession(
+                            FocusSessionEntity(
+                                mode = cur.mode.name,
+                                startTimeMs = cur.startTimeMs.takeIf { it > 0L } ?: (now - workDurationSec * 1000L),
+                                endTimeMs = now,
+                                plannedDurationSec = plannedTotalSec,
+                                actualDurationSec = workDurationSec,
+                                completed = true,
+                                aborted = false,
+                                strictModeUsed = cur.strictMode,
+                                routineId = cur.routineId,
+                                note = ""
+                            )
+                        )
+                        FocusGoalWidget().updateAll(applicationContext)
+                        StreakRibbonWidget().updateAll(applicationContext)
+                    }
+                }
+            }
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
 
     companion object {
         const val NOTIFICATION_ID = 4101
+        const val GOAL_NOTIFICATION_ID = 4302
         const val ACTION_START = "com.shivam.focus.action.TIMER_START"
         const val ACTION_PAUSE_RESUME = "com.shivam.focus.action.TIMER_PAUSE_RESUME"
         const val ACTION_SKIP_PHASE = "com.shivam.focus.action.TIMER_SKIP"

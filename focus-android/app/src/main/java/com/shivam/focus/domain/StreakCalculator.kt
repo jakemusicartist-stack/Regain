@@ -30,8 +30,8 @@ object StreakCalculator {
     private val DAY_LABELS = listOf("M", "T", "W", "T", "F", "S", "S")
 
     /**
-     * Computes credited focus seconds for a date.
-     * Rules: aborted == true (Emergency Hold-to-Exit) forfeits credit; normal stops require >= 60s.
+     * Computes credited focus seconds for streak credit on a date.
+     * Rules: aborted == true (Emergency Hold-to-Exit) forfeits streak credit; normal stops require >= 60s.
      */
     fun creditedFocusSecondsForDay(
         sessions: List<FocusSessionEntity>,
@@ -40,6 +40,22 @@ object StreakCalculator {
     ): Int {
         return sessions.asSequence()
             .filter { !it.aborted && it.actualDurationSec >= 60 }
+            .filter {
+                Instant.ofEpochMilli(it.startTimeMs).atZone(zoneId).toLocalDate().toEpochDay() == epochDay
+            }
+            .sumOf { it.actualDurationSec }
+    }
+
+    /**
+     * Computes total real focus seconds for a date (includes early-exited sessions >= 60s).
+     */
+    fun totalFocusedSecondsForDay(
+        sessions: List<FocusSessionEntity>,
+        epochDay: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Int {
+        return sessions.asSequence()
+            .filter { it.actualDurationSec >= 60 }
             .filter {
                 Instant.ofEpochMilli(it.startTimeMs).atZone(zoneId).toLocalDate().toEpochDay() == epochDay
             }

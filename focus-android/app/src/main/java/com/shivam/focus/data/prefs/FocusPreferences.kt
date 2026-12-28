@@ -43,7 +43,9 @@ data class FocusSettingsState(
     val floatingBubbleEnabled: Boolean = false,
     val weeklyFreezesPerWeek: Int = 2,
     val freezesRemainingThisWeek: Int = 2,
-    val freezeWeekAnchorEpochDay: Long = 0L
+    val freezeWeekAnchorEpochDay: Long = 0L,
+    val studyRemindersEnabled: Boolean = true,
+    val studyReminderIntervalMinutes: Int = 60
 )
 
 class FocusPreferences(private val context: Context) {
@@ -73,6 +75,8 @@ class FocusPreferences(private val context: Context) {
         val FLOATING_BUBBLE = booleanPreferencesKey("floating_bubble")
         val FREEZES_REMAINING = intPreferencesKey("freezes_remaining")
         val FREEZE_WEEK_ANCHOR = longPreferencesKey("freeze_week_anchor")
+        val STUDY_REMINDERS_ENABLED = booleanPreferencesKey("study_reminders_enabled")
+        val STUDY_REMINDER_INTERVAL_MIN = intPreferencesKey("study_reminder_interval_min")
     }
 
     val state: Flow<FocusSettingsState> = context.focusDataStore.data.map { p ->
@@ -101,7 +105,9 @@ class FocusPreferences(private val context: Context) {
             ambientSoundKey = p[Keys.AMBIENT_SOUND] ?: "none",
             floatingBubbleEnabled = p[Keys.FLOATING_BUBBLE] ?: false,
             freezesRemainingThisWeek = p[Keys.FREEZES_REMAINING] ?: 2,
-            freezeWeekAnchorEpochDay = p[Keys.FREEZE_WEEK_ANCHOR] ?: 0L
+            freezeWeekAnchorEpochDay = p[Keys.FREEZE_WEEK_ANCHOR] ?: 0L,
+            studyRemindersEnabled = p[Keys.STUDY_REMINDERS_ENABLED] ?: true,
+            studyReminderIntervalMinutes = p[Keys.STUDY_REMINDER_INTERVAL_MIN] ?: 60
         )
     }
 
@@ -134,7 +140,9 @@ class FocusPreferences(private val context: Context) {
                 ambientSoundKey = p[Keys.AMBIENT_SOUND] ?: "none",
                 floatingBubbleEnabled = p[Keys.FLOATING_BUBBLE] ?: false,
                 freezesRemainingThisWeek = p[Keys.FREEZES_REMAINING] ?: 2,
-                freezeWeekAnchorEpochDay = p[Keys.FREEZE_WEEK_ANCHOR] ?: 0L
+                freezeWeekAnchorEpochDay = p[Keys.FREEZE_WEEK_ANCHOR] ?: 0L,
+                studyRemindersEnabled = p[Keys.STUDY_REMINDERS_ENABLED] ?: true,
+                studyReminderIntervalMinutes = p[Keys.STUDY_REMINDER_INTERVAL_MIN] ?: 60
             )
             val next = block(current)
             p[Keys.ONBOARDING_DONE] = next.onboardingCompleted
@@ -162,6 +170,8 @@ class FocusPreferences(private val context: Context) {
             p[Keys.FLOATING_BUBBLE] = next.floatingBubbleEnabled
             p[Keys.FREEZES_REMAINING] = next.freezesRemainingThisWeek
             p[Keys.FREEZE_WEEK_ANCHOR] = next.freezeWeekAnchorEpochDay
+            p[Keys.STUDY_REMINDERS_ENABLED] = next.studyRemindersEnabled
+            p[Keys.STUDY_REMINDER_INTERVAL_MIN] = next.studyReminderIntervalMinutes
         }
     }
 }

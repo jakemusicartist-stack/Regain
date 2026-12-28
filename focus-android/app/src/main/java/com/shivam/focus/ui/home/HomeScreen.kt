@@ -39,8 +39,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +53,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.data.db.FocusModeType
@@ -93,6 +98,7 @@ fun HomeScreen(
     val repo = remember { FocusApplication.instance.container.repository }
     val scope = rememberCoroutineScope()
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = FocusSettingsState())
+    val sessions by repo.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
     val streakSummary by repo.streakSummary.collectAsStateWithLifecycle(
         initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null)
     )
@@ -102,7 +108,16 @@ fun HomeScreen(
 
     var todayTelemetry by remember { mutableStateOf(DailyTelemetry(0, 0, emptyList())) }
     var cardsEntered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(resumeTick) {
         cardsEntered = true
         todayTelemetry = withContext(Dispatchers.IO) { UsageStatsHelper.queryTodayTelemetry(context) }
     }
@@ -127,9 +142,23 @@ fun HomeScreen(
     )
 
     val canvas = LocalCanvasColor.current
-    val todayFocusMin = streakSummary.todayFocusedSeconds / 60
+    val liveWorkSec = if (timerState.isRunning) timerState.totalWorkElapsedSec else 0
+    val todayEpochDay = remember { java.time.LocalDate.now().toEpochDay() }
+    val recordedTodaySec = remember(sessions, todayEpochDay) {
+        val counted = com.shivam.focus.domain.StreakCalculator.totalFocusedSecondsForDay(sessions, todayEpochDay)
+        if (counted >= 60) {
+            counted
+        } else {
+            val zone = java.time.ZoneId.systemDefault()
+            sessions.filter {
+                java.time.Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == todayEpochDay
+            }.sumOf { it.actualDurationSec }
+        }
+    }
+    val todayFocusSec = maxOf(streakSummary.todayFocusedSeconds, recordedTodaySec) + liveWorkSec
+    val todayFocusMin = todayFocusSec / 60
     val goalMin = settings.dailyGoalMinutes.coerceAtLeast(1)
-    val progress = (todayFocusMin.toFloat() / goalMin.toFloat()).coerceIn(0f, 1f)
+    val progress = (todayFocusSec.toFloat() / (goalMin * 60f)).coerceIn(0f, 1f)
     val dayLabelsFallback = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
 
     Box(
@@ -220,7 +249,7 @@ fun HomeScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = formatMinutesCompact(todayFocusMin),
+                                text = formatFocusCompact(todayFocusSec),
                                 style = MaterialTheme.typography.displayMedium.tabular(),
                                 color = FocusColors.TextPrimary
                             )
@@ -238,7 +267,10 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
+                        val totalActive = todayFocusMin + todayTelemetry.totalScreenMinutes
+                        val focusPct = if (totalActive > 0) (todayFocusMin * 100 / totalActive) else 0
                         QuickMetricPill("Screen Time", formatMinutesCompact(todayTelemetry.totalScreenMinutes))
+                        QuickMetricPill("Focus Ratio", "$focusPct%")
                         QuickMetricPill("Unlocks", "${todayTelemetry.unlockCount}")
                         QuickMetricPill("Blocked", "${blockedApps.count { it.blockDuringFocus }} apps")
                     }
@@ -489,4 +521,12 @@ fun formatMinutesCompact(totalMinutes: Int): String {
     val h = totalMinutes / 60
     val m = totalMinutes % 60
     return if (h > 0) "${h}h ${m}m" else "${m}m"
+}
+
+fun formatFocusCompact(totalSeconds: Int): String {
+    return if (totalSeconds in 1..59) {
+        "${totalSeconds}s"
+    } else {
+        formatMinutesCompact(totalSeconds / 60)
+    }
 }

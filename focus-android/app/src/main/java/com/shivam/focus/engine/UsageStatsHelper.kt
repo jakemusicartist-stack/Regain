@@ -104,26 +104,76 @@ object UsageStatsHelper {
         endMs: Long
     ): DailyTelemetry {
         val pm = context.packageManager
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs).orEmpty()
         val perPkgMs = HashMap<String, Long>()
-        for (s in stats) {
-            if (s.totalTimeInForeground > 0 && s.packageName != context.packageName) {
-                perPkgMs[s.packageName] = (perPkgMs[s.packageName] ?: 0L) + s.totalTimeInForeground
+        val openSince = HashMap<String, Long>()
+        val activeActivities = HashMap<String, MutableSet<String>>()
+        var unlocks = 0
+
+        fun closePackage(pkg: String, ts: Long) {
+            val startedAt = openSince.remove(pkg)
+            activeActivities.remove(pkg)
+            if (startedAt != null) {
+                val delta = (ts - startedAt).coerceAtLeast(0L)
+                if (delta > 0L) {
+                    perPkgMs[pkg] = (perPkgMs[pkg] ?: 0L) + delta
+                }
             }
         }
 
-        var unlocks = 0
         val events = usm.queryEvents(startMs, endMs)
         val ev = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
-            if (ev.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) {
-                unlocks++
+            val pkg = ev.packageName ?: continue
+            val cls = ev.className ?: ""
+            val ts = ev.timeStamp.coerceIn(startMs, endMs)
+
+            when (ev.eventType) {
+                UsageEvents.Event.KEYGUARD_HIDDEN -> {
+                    unlocks++
+                }
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    // Switching to a different app closes the previous app's active session.
+                    if (openSince.isNotEmpty() && !openSince.containsKey(pkg)) {
+                        for (prevPkg in openSince.keys.toList()) {
+                            closePackage(prevPkg, ts)
+                        }
+                    }
+                    activeActivities.getOrPut(pkg) { mutableSetOf() }.add(cls)
+                    if (!openSince.containsKey(pkg)) {
+                        openSince[pkg] = ts
+                    }
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val acts = activeActivities[pkg]
+                    if (acts != null) {
+                        acts.remove(cls)
+                        // Only close the app's session when ALL of its activities have stopped/paused.
+                        if (acts.isEmpty()) {
+                            closePackage(pkg, ts)
+                        }
+                    }
+                }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN,
+                UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                    for (prevPkg in openSince.keys.toList()) {
+                        closePackage(prevPkg, ts)
+                    }
+                }
             }
+        }
+
+        // Credit any app still actively open right now (only up to current wall time)
+        val nowMs = System.currentTimeMillis().coerceAtMost(endMs)
+        for (pkg in openSince.keys.toList()) {
+            closePackage(pkg, nowMs)
         }
 
         val entries = perPkgMs.entries
             .mapNotNull { (pkg, ms) ->
+                if (pkg == context.packageName) return@mapNotNull null
                 val mins = (ms / 60_000L).toInt()
                 if (mins <= 0) return@mapNotNull null
                 val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()

@@ -21,6 +21,7 @@ import com.shivam.focus.service.ActiveRoutineHolder
 import com.shivam.focus.service.FocusTimerStateHolder
 import com.shivam.focus.service.PomodoroPhase
 import com.shivam.focus.service.RoutineAlarmScheduler
+import com.shivam.focus.service.StudyReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,15 @@ class FocusApplication : Application() {
         appScope.launch {
             container.repository.ensureSeeded()
             launch { observeAndSyncPolicy() }
+            launch {
+                container.repository.settings.collectLatest { s ->
+                    StudyReminderScheduler.sync(
+                        context = this@FocusApplication,
+                        enabled = s.studyRemindersEnabled,
+                        intervalMinutes = s.studyReminderIntervalMinutes
+                    )
+                }
+            }
             launch {
                 combine(
                     container.repository.settings,

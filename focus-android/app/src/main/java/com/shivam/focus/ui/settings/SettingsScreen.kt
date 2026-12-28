@@ -51,6 +51,7 @@ import com.shivam.focus.FocusApplication
 import com.shivam.focus.data.prefs.FocusSettingsState
 import com.shivam.focus.engine.UsageStatsHelper
 import com.shivam.focus.service.FocusDeviceAdminReceiver
+import com.shivam.focus.service.StudyReminderScheduler
 import com.shivam.focus.ui.blocks.SettingToggleRow
 import com.shivam.focus.ui.components.AmbientTopAura
 import com.shivam.focus.ui.components.RegainPillChip
@@ -180,6 +181,81 @@ fun SettingsScreen(
                             selected = settings.dailyGoalMinutes == mins,
                             onClick = { scope.launch { repo.updateSettings { it.copy(dailyGoalMinutes = mins) } } }
                         )
+                    }
+                }
+            }
+
+            TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                SettingToggleRow(
+                    "Recurring Study Reminders",
+                    "Nudges you with today's screen time wasted & top app",
+                    settings.studyRemindersEnabled
+                ) { enabled ->
+                    scope.launch {
+                        repo.updateSettings { it.copy(studyRemindersEnabled = enabled) }
+                        StudyReminderScheduler.sync(context, enabled, settings.studyReminderIntervalMinutes)
+                    }
+                }
+                if (settings.studyRemindersEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(15 to "15m", 30 to "30m", 60 to "1h", 120 to "2h").forEach { (mins, label) ->
+                            RegainPillChip(
+                                text = label,
+                                selected = settings.studyReminderIntervalMinutes == mins,
+                                onClick = {
+                                    scope.launch {
+                                        repo.updateSettings { it.copy(studyReminderIntervalMinutes = mins) }
+                                        StudyReminderScheduler.sync(context, true, mins)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { StudyReminderScheduler.sendTestNow(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Send Test Reminder")
+                    }
+                }
+            }
+
+            if (!a11yOk) {
+                TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Unlock Accessibility (Android 13+)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = FocusColors.AccentWarning
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "If Android says \"Restricted setting\":\n1. Tap Accessibility → Regain once.\n2. Open App Info → ⋮ (top right) → Allow restricted settings.\n3. Return and toggle Accessibility ON.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FocusColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("App Info")
+                        }
+                        OutlinedButton(
+                            onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Accessibility")
+                        }
                     }
                 }
             }

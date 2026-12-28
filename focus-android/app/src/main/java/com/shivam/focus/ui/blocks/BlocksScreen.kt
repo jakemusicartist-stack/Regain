@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -93,8 +94,10 @@ fun BlocksScreen() {
     val notifications by repo.blockedNotifications.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
+    var isLoadingApps by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         installedApps = withContext(Dispatchers.IO) { UsageStatsHelper.getLaunchableApps(context) }
+        isLoadingApps = false
     }
 
     var subTab by remember { mutableIntStateOf(0) }
@@ -147,6 +150,7 @@ fun BlocksScreen() {
                 when (activeTab) {
                     0 -> AppsAndLimitsTab(
                         installedApps = installedApps,
+                        isLoading = isLoadingApps,
                         rules = blockedRules,
                         onUpsertRule = { rule -> scope.launch { repo.upsertBlockedApp(rule) } }
                     )
@@ -186,6 +190,7 @@ fun BlocksScreen() {
 @Composable
 private fun AppsAndLimitsTab(
     installedApps: List<InstalledAppItem>,
+    isLoading: Boolean,
     rules: List<BlockedAppRuleEntity>,
     onUpsertRule: (BlockedAppRuleEntity) -> Unit
 ) {
@@ -218,9 +223,9 @@ private fun AppsAndLimitsTab(
                     selected = true,
                     onClick = {
                         scope.launch {
-                            val funCategories = setOf("Social", "Video", "Games", "Entertainment")
+                            val funCategories = setOf("distracting", "social_media", "video", "games")
                             installedApps.filter { app ->
-                                app.category in funCategories ||
+                                app.category.lowercase() in funCategories ||
                                     app.packageName.contains("instagram") ||
                                     app.packageName.contains("youtube") ||
                                     app.packageName.contains("snapchat") ||
@@ -237,6 +242,33 @@ private fun AppsAndLimitsTab(
                         }
                     },
                     textStyle = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+        if (isLoading) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        color = FocusColors.AccentPrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text("Loading installed apps…", color = FocusColors.TextSecondary)
+                }
+            }
+        } else if (filtered.isEmpty()) {
+            item {
+                Text(
+                    text = if (search.isBlank()) "No apps found on this device." else "No apps match \"$search\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FocusColors.TextSecondary,
+                    modifier = Modifier.padding(vertical = 16.dp)
                 )
             }
         }

@@ -22,8 +22,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,14 +38,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.domain.StreakCalculator
 import com.shivam.focus.domain.StreakSummary
 import com.shivam.focus.engine.DailyTelemetry
 import com.shivam.focus.engine.UsageStatsHelper
+import com.shivam.focus.service.FocusTimerStateHolder
 import com.shivam.focus.ui.components.AmbientTopAura
 import com.shivam.focus.ui.components.TelemetryCard
+import com.shivam.focus.ui.home.formatFocusCompact
 import com.shivam.focus.ui.home.formatMinutesCompact
 import com.shivam.focus.ui.theme.FocusColors
 import com.shivam.focus.ui.theme.FocusMotion
@@ -66,12 +73,23 @@ fun InsightsScreen() {
     val streakSummary by repo.streakSummary.collectAsStateWithLifecycle(
         initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null)
     )
+    val timerState by FocusTimerStateHolder.state.collectAsStateWithLifecycle()
+    val liveWorkSec = if (timerState.isRunning) timerState.totalWorkElapsedSec else 0
 
     var telemetry by remember { mutableStateOf(DailyTelemetry(0, 0, emptyList())) }
     var weeklyScreenMin by remember { mutableStateOf<List<Int>>(List(7) { 0 }) }
     var chartVisible by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTick) {
         chartVisible = true
         val (todayT, weekT) = withContext(Dispatchers.IO) {
             val t = UsageStatsHelper.queryTodayTelemetry(context)
@@ -90,10 +108,24 @@ fun InsightsScreen() {
     }
 
     val today = LocalDate.now()
-    val weeklyFocusMin = remember(sessions) {
+    val todayFocusedSec = remember(sessions, today, liveWorkSec) {
+        val epoch = today.toEpochDay()
+        val counted = StreakCalculator.totalFocusedSecondsForDay(sessions, epoch)
+        val base = if (counted >= 60) {
+            counted
+        } else {
+            val zone = ZoneId.systemDefault()
+            sessions.filter {
+                Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == epoch
+            }.sumOf { it.actualDurationSec }
+        }
+        base + liveWorkSec
+    }
+    val weeklyFocusMin = remember(sessions, liveWorkSec) {
         (6 downTo 0).map { offset ->
             val epoch = today.minusDays(offset.toLong()).toEpochDay()
-            StreakCalculator.creditedFocusSecondsForDay(sessions, epoch) / 60
+            val baseSec = StreakCalculator.totalFocusedSecondsForDay(sessions, epoch)
+            (baseSec + if (offset == 0) liveWorkSec else 0) / 60
         }
     }
     val dayLabels = remember {
@@ -137,7 +169,7 @@ fun InsightsScreen() {
                         Text("Focused", style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            formatMinutesCompact(streakSummary.todayFocusedSeconds / 60),
+                            formatFocusCompact(todayFocusedSec),
                             style = MaterialTheme.typography.headlineMedium.tabular(),
                             color = FocusColors.AccentPrimary
                         )
@@ -203,6 +235,7 @@ fun InsightsScreen() {
                 }
                 items(sessions.take(40), key = { it.id }) { s ->
                     val statusLabel = when {
+                        s.aborted && s.actualDurationSec >= 60 -> "Early exit • Counted"
                         s.aborted -> "Aborted"
                         s.actualDurationSec >= 60 -> "Credited"
                         else -> "<60s"

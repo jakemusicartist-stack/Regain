@@ -36,7 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.data.prefs.FocusSettingsState
@@ -137,18 +142,35 @@ fun SettingsScreen(
     }
 
     val canvas = LocalCanvasColor.current
-    val usageOk = UsageStatsHelper.hasUsageAccess(context)
-    val a11yOk = isAccessibilityServiceEnabled(context)
-    val overlayOk = Settings.canDrawOverlays(context)
-    val notifOk = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-    val alarmOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
-    } else true
-    val batteryOk = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-        .isIgnoringBatteryOptimizations(context.packageName)
-    val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-    val adminComp = ComponentName(context, FocusDeviceAdminReceiver::class.java)
-    var adminOk by remember { mutableStateOf(dpm.isAdminActive(adminComp)) }
+    var permRefreshTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permRefreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val dpm = remember(context) { context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager }
+    val adminComp = remember(context) { ComponentName(context, FocusDeviceAdminReceiver::class.java) }
+
+    val usageOk = remember(permRefreshTick) { UsageStatsHelper.hasUsageAccess(context) }
+    val a11yOk = remember(permRefreshTick) { isAccessibilityServiceEnabled(context) }
+    val overlayOk = remember(permRefreshTick) { Settings.canDrawOverlays(context) }
+    val notifOk = remember(permRefreshTick) {
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    }
+    val alarmOk = remember(permRefreshTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+        } else true
+    }
+    val batteryOk = remember(permRefreshTick) {
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isIgnoringBatteryOptimizations(context.packageName)
+    }
+    val adminOk = remember(permRefreshTick) { dpm.isAdminActive(adminComp) }
 
     Box(
         modifier = Modifier
@@ -304,7 +326,7 @@ fun SettingsScreen(
                 DiagRow("Device Admin", adminOk) {
                     if (adminOk) {
                         runCatching { dpm.removeActiveAdmin(adminComp) }
-                        adminOk = dpm.isAdminActive(adminComp)
+                        permRefreshTick++
                     } else {
                         context.startActivity(
                             Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {

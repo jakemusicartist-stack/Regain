@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.data.db.BlockedAppRuleEntity
@@ -543,9 +547,18 @@ private fun StrictGuardTab(
     settings: FocusSettingsState,
     onUpdateSettings: ((FocusSettingsState) -> FocusSettingsState) -> Unit
 ) {
-    val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-    val adminComp = ComponentName(context, FocusDeviceAdminReceiver::class.java)
-    var isAdminActive by remember { mutableStateOf(dpm.isAdminActive(adminComp)) }
+    val dpm = remember(context) { context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager }
+    val adminComp = remember(context) { ComponentName(context, FocusDeviceAdminReceiver::class.java) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val isAdminActive = remember(refreshTick) { dpm.isAdminActive(adminComp) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TelemetryCard(modifier = Modifier.fillMaxWidth()) {
@@ -568,7 +581,7 @@ private fun StrictGuardTab(
             onClick = {
                 if (isAdminActive) {
                     runCatching { dpm.removeActiveAdmin(adminComp) }
-                    isAdminActive = dpm.isAdminActive(adminComp)
+                    refreshTick++
                 } else {
                     val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                         putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComp)

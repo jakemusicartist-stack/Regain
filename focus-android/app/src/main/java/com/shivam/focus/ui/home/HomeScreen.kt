@@ -99,6 +99,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = FocusSettingsState())
     val sessions by repo.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
+    val plannedTasks by repo.plannedTasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val streakSummary by repo.streakSummary.collectAsStateWithLifecycle(
         initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null)
     )
@@ -245,18 +246,26 @@ fun HomeScreen(
                         progress = progress,
                         size = 180.dp,
                         strokeWidth = 14.dp,
-                        breathing = timerState.isRunning
+                        breathing = timerState.isRunning || progress >= 1f
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (progress >= 1f) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Goal hit",
+                                    tint = FocusColors.AccentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             Text(
                                 text = formatFocusCompact(todayFocusSec),
                                 style = MaterialTheme.typography.displayMedium.tabular(),
-                                color = FocusColors.TextPrimary
+                                color = if (progress >= 1f) FocusColors.AccentPrimary else FocusColors.TextPrimary
                             )
                             Text(
-                                text = "of ${formatMinutesCompact(goalMin)}",
+                                text = if (progress >= 1f) "Goal hit • ${formatMinutesCompact(goalMin)}" else "of ${formatMinutesCompact(goalMin)}",
                                 style = MaterialTheme.typography.bodyMedium.tabular(),
-                                color = FocusColors.TextSecondary
+                                color = if (progress >= 1f) FocusColors.AccentPrimary else FocusColors.TextSecondary
                             )
                         }
                     }
@@ -369,6 +378,34 @@ fun HomeScreen(
                         dayLabelsFallback.forEachIndexed { idx, lbl ->
                             StreakDayDot(label = lbl, bg = FocusColors.SurfaceElevated, isToday = idx == 6, status = StreakStatus.PENDING)
                         }
+                    }
+                }
+            }
+
+            val todayTasks = remember(plannedTasks, todayEpochDay) {
+                plannedTasks.filter { it.epochDay == todayEpochDay }
+            }
+            if (todayTasks.isNotEmpty()) {
+                TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Today's Tasks", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "${todayTasks.count { it.completed }}/${todayTasks.size} done",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = FocusColors.AccentPrimary
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    todayTasks.forEachIndexed { idx, task ->
+                        com.shivam.focus.ui.insights.PlannedTaskRow(
+                            task = task,
+                            onToggle = { scope.launch { repo.togglePlannedTask(task) } }
+                        )
+                        if (idx < todayTasks.lastIndex) Spacer(Modifier.height(8.dp))
                     }
                 }
             }

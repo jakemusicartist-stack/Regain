@@ -198,3 +198,21 @@ interface CoachPromptDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(prompts: List<CoachPromptEntity>)
 }
+
+@Dao
+interface PlannedTaskDao {
+    @Query("SELECT * FROM planned_tasks ORDER BY epochDay ASC, completed ASC, id ASC")
+    fun observeAll(): Flow<List<PlannedTaskEntity>>
+
+    @Query("SELECT * FROM planned_tasks WHERE epochDay = :epochDay ORDER BY completed ASC, id ASC")
+    fun observeForDay(epochDay: Long): Flow<List<PlannedTaskEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(task: PlannedTaskEntity): Long
+
+    @Update
+    suspend fun update(task: PlannedTaskEntity)
+
+    @Query("DELETE FROM planned_tasks WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

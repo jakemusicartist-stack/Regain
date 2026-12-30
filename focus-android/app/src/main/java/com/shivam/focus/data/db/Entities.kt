@@ -114,3 +114,15 @@ data class CoachPromptEntity(
     val timeOfDayBucket: String, // "", morning, evening, night
     val message: String
 )
+
+@Serializable
+@Entity(tableName = "planned_tasks")
+data class PlannedTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val title: String,
+    val subject: String = "",
+    val estimatedMinutes: Int = 0,
+    val completed: Boolean = false,
+    val createdAtMs: Long = 0L
+)

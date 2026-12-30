@@ -255,7 +255,9 @@ fun FocusNavHost(
                 composable(FocusRoutes.BLOCKS) { BlocksScreen(initialSubTab = 0) }
                 composable(FocusRoutes.BLOCKS_VAULT) { BlocksScreen(initialSubTab = 3) }
                 composable(FocusRoutes.PLANNER) { PlannerScreen() }
-                composable(FocusRoutes.INSIGHTS) { InsightsScreen() }
+                composable(FocusRoutes.INSIGHTS) {
+                    InsightsScreen(onOpenTimer = { navController.navigate(FocusRoutes.TIMER) })
+                }
                 composable(FocusRoutes.TIMER) {
                     FocusTimerScreen(onBack = { navController.popBackStack() })
                 }

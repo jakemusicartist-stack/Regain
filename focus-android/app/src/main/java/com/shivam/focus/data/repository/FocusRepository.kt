@@ -12,6 +12,7 @@ import com.shivam.focus.data.db.CoachPromptEntity
 import com.shivam.focus.data.db.FocusDatabase
 import com.shivam.focus.data.db.FocusRoutineEntity
 import com.shivam.focus.data.db.FocusSessionEntity
+import com.shivam.focus.data.db.PlannedTaskEntity
 import com.shivam.focus.data.db.RoutineBlockedAppCrossRef
 import com.shivam.focus.data.db.StreakDayEntity
 import com.shivam.focus.data.db.StreakStatus
@@ -44,6 +45,7 @@ class FocusRepository(
     val blockedNotifications: Flow<List<BlockedNotificationEntity>> = db.blockedNotificationDao().observeRecent()
     val unreadNotificationCount: Flow<Int> = db.blockedNotificationDao().observeUnreadCount()
     val streakDays: Flow<List<StreakDayEntity>> = db.streakDao().observeAll()
+    val plannedTasks: Flow<List<PlannedTaskEntity>> = db.plannedTaskDao().observeAll()
 
     val streakSummary: Flow<StreakSummary> = combine(
         streakDays,
@@ -141,6 +143,29 @@ class FocusRepository(
 
     suspend fun deleteSession(sessionId: Long) {
         db.focusSessionDao().deleteById(sessionId)
+    }
+
+    suspend fun addPlannedTask(epochDay: Long, title: String, subject: String, estimatedMinutes: Int): Long {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return -1L
+        return db.plannedTaskDao().insert(
+            PlannedTaskEntity(
+                epochDay = epochDay,
+                title = cleanTitle,
+                subject = subject.trim(),
+                estimatedMinutes = estimatedMinutes.coerceAtLeast(0),
+                completed = false,
+                createdAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun togglePlannedTask(task: PlannedTaskEntity) {
+        db.plannedTaskDao().update(task.copy(completed = !task.completed))
+    }
+
+    suspend fun deletePlannedTask(taskId: Long) {
+        db.plannedTaskDao().deleteById(taskId)
     }
 
     suspend fun upsertBlockedApp(rule: BlockedAppRuleEntity) {

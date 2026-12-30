@@ -75,22 +75,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun InsightsScreen() {
+fun InsightsScreen(onOpenTimer: () -> Unit = {}) {
     val context = LocalContext.current
     val repo = remember { FocusApplication.instance.container.repository }
     val scope = rememberCoroutineScope()
     val settings by repo.settings.collectAsStateWithLifecycle(initialValue = FocusSettingsState())
     val sessions by repo.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
     val streakDays by repo.streakDays.collectAsStateWithLifecycle(initialValue = emptyList())
+    val plannedTasks by repo.plannedTasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val streakSummary by repo.streakSummary.collectAsStateWithLifecycle(
         initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null, 0)
     )
     val timerState by FocusTimerStateHolder.state.collectAsStateWithLifecycle()
     val liveWorkSec = if (timerState.isRunning) timerState.totalWorkElapsedSec else 0
+    var viewTab by remember { mutableIntStateOf(0) } // 0 = Overview, 1 = Calendar
+    var visibleMonth by remember { mutableStateOf(YearMonth.now()) }
+    var selectedCalendarDate by remember { mutableStateOf(LocalDate.now()) }
+    var showAddTaskDialog by remember { mutableStateOf(false) }
 
     var telemetry by remember { mutableStateOf(DailyTelemetry(0, 0, emptyList())) }
     var weeklyScreenMin by remember { mutableStateOf<List<Int>>(List(7) { 0 }) }
@@ -183,8 +189,52 @@ fun InsightsScreen() {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Insights", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Insights", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RegainPillChip("Overview", viewTab == 0, { viewTab = 0 }, textStyle = MaterialTheme.typography.labelSmall)
+                        RegainPillChip("Calendar", viewTab == 1, { viewTab = 1 }, textStyle = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
+
+            if (viewTab == 1) {
+                item {
+                    MonthlyCalendarSection(
+                        visibleMonth = visibleMonth,
+                        selectedDate = selectedCalendarDate,
+                        today = today,
+                        dailyGoalMinutes = settings.dailyGoalMinutes,
+                        sessions = sessions,
+                        plannedTasks = plannedTasks,
+                        onChangeMonth = { visibleMonth = it },
+                        onSelectDate = { selectedCalendarDate = it }
+                    )
+                }
+                item {
+                    val selectedEp = selectedCalendarDate.toEpochDay()
+                    val tasksForSelectedDay = remember(plannedTasks, selectedEp) {
+                        plannedTasks.filter { it.epochDay == selectedEp }
+                    }
+                    SelectedDayDetailPanel(
+                        selectedDate = selectedCalendarDate,
+                        today = today,
+                        dailyGoalMinutes = settings.dailyGoalMinutes,
+                        sessions = sessions,
+                        liveWorkSec = liveWorkSec,
+                        tasksForDay = tasksForSelectedDay,
+                        onAddTaskClick = { showAddTaskDialog = true },
+                        onToggleTask = { t -> scope.launch { repo.togglePlannedTask(t) } },
+                        onDeleteTask = { id -> scope.launch { repo.deletePlannedTask(id) } },
+                        onDeleteSession = { id -> scope.launch { repo.deleteSession(id) } },
+                        onStartFocus = onOpenTimer
+                    )
+                }
+            } else {
 
             // Primary metrics
             item {
@@ -516,6 +566,25 @@ fun InsightsScreen() {
                     }
                 }
             }
+            }
         }
+    }
+
+    if (showAddTaskDialog) {
+        QuickAddTaskDialog(
+            targetDate = selectedCalendarDate,
+            onDismiss = { showAddTaskDialog = false },
+            onSave = { title, subject, estMin ->
+                scope.launch {
+                    repo.addPlannedTask(
+                        epochDay = selectedCalendarDate.toEpochDay(),
+                        title = title,
+                        subject = subject,
+                        estimatedMinutes = estMin
+                    )
+                    showAddTaskDialog = false
+                }
+            }
+        )
     }
 }

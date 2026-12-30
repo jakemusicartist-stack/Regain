@@ -67,6 +67,31 @@ class FocusRepository(
         if (db.coachPromptDao().count() == 0) {
             db.coachPromptDao().insertAll(LocalCoachSeed.defaultPrompts())
         }
+        // Pre-populate sensible default social media apps once so users can add/remove freely.
+        val currentSettings = prefs.getSnapshot()
+        if (!currentSettings.socialMediaSeeded) {
+            val existingByPkg = db.blockedAppDao().getAllOnce().associateBy { it.packageName }
+            val defaults = com.shivam.focus.engine.AccessibilityMatchers.DEFAULT_SOCIAL_MEDIA_APPS.map { (pkg, name) ->
+                val existing = existingByPkg[pkg]
+                if (existing != null) {
+                    existing.copy(
+                        category = "social_media",
+                        blockDuringFocus = true,
+                        blockNotifications = true
+                    )
+                } else {
+                    BlockedAppRuleEntity(
+                        packageName = pkg,
+                        appName = name,
+                        category = "social_media",
+                        blockDuringFocus = true,
+                        blockNotifications = true
+                    )
+                }
+            }
+            db.blockedAppDao().insertAll(defaults)
+            prefs.update { it.copy(socialMediaSeeded = true) }
+        }
         // Reconcile weekly freezes on startup
         val s = prefs.getSnapshot()
         val today = LocalDate.now().toEpochDay()
@@ -99,7 +124,7 @@ class FocusRepository(
         val today = LocalDate.now().toEpochDay()
         val s = prefs.getSnapshot()
         val allSessions = db.focusSessionDao().getAllOnce()
-        val todaySec = StreakCalculator.creditedFocusSecondsForDay(allSessions, today)
+        val todaySec = StreakCalculator.totalFocusedSecondsForDay(allSessions, today)
         val todayMin = todaySec / 60
         val status = if (todayMin >= s.dailyGoalMinutes && s.dailyGoalMinutes > 0) {
             StreakStatus.COMPLETED.name
@@ -120,6 +145,33 @@ class FocusRepository(
 
     suspend fun upsertBlockedApp(rule: BlockedAppRuleEntity) {
         db.blockedAppDao().upsert(rule)
+    }
+
+    suspend fun toggleSocialMediaCategory(packageName: String, appName: String, isSocial: Boolean) {
+        val current = db.blockedAppDao().getByPackage(packageName)
+        if (current != null) {
+            db.blockedAppDao().upsert(
+                current.copy(
+                    category = if (isSocial) "social_media" else "other",
+                    blockDuringFocus = if (isSocial) true else current.blockDuringFocus,
+                    blockNotifications = if (isSocial) true else current.blockNotifications
+                )
+            )
+        } else {
+            db.blockedAppDao().upsert(
+                BlockedAppRuleEntity(
+                    packageName = packageName,
+                    appName = appName,
+                    category = if (isSocial) "social_media" else "other",
+                    blockDuringFocus = isSocial,
+                    blockNotifications = isSocial
+                )
+            )
+        }
+    }
+
+    suspend fun getBlockedNotificationsSince(sinceMs: Long): List<BlockedNotificationEntity> {
+        return blockedNotifications.first().filter { it.postedAtMs >= sinceMs }
     }
 
     suspend fun removeBlockedApp(packageName: String) {

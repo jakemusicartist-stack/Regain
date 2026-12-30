@@ -58,6 +58,11 @@ class FocusAccessibilityService : AccessibilityService() {
 
         val snapshot = ActivePolicyCache.snapshot
 
+        // 0. Always allow active incoming/ongoing calls from ANY app (WhatsApp, Telegram, Discord, etc.)
+        if (isActiveCallEvent(ev)) {
+            return
+        }
+
         // 1. Check split-screen / floating window bypass if enabled
         if (snapshot.blockSplitScreenFloating && snapshot.effectiveWorkBlockingActive) {
             checkSplitScreenAndFloating(snapshot, now)?.let { offendingPkg ->
@@ -77,12 +82,14 @@ class FocusAccessibilityService : AccessibilityService() {
         }
         val pkgReason = AccessibilityMatchers.evaluatePackageBlock(pkg, snapshot, now, packageName)
         if (pkgReason != BlockReason.NONE) {
+            if (isShowingCallScreen()) return
             triggerOverlay(pkg, pkgReason, now)
             return
         }
 
         // 3. Check Zen Mode (allows Dialer/Emergency, Home launcher, SystemUI, Focus)
         if (snapshot.effectiveZenMode && !isZenExempt(pkg)) {
+            if (isShowingCallScreen()) return
             triggerOverlay(pkg, BlockReason.APP_FOCUS_BLOCK, now, extraLabel = "Zen Mode Active")
             return
         }
@@ -275,6 +282,40 @@ class FocusAccessibilityService : AccessibilityService() {
             }
         }
         return null
+    }
+
+    private fun isActiveCallEvent(ev: AccessibilityEvent): Boolean {
+        val pkg = ev.packageName?.toString().orEmpty()
+        if (exemptSystemPackages.contains(pkg)) return true
+        val cls = ev.className?.toString()?.lowercase().orEmpty()
+        return cls.contains("voipactivity") ||
+            cls.contains("incall") ||
+            cls.contains("incomingcall") ||
+            cls.contains("callactivity") ||
+            cls.contains("videocall") ||
+            cls.contains("voicecall")
+    }
+
+    private fun isShowingCallScreen(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return try {
+            val texts = ArrayList<String>(24)
+            collectTexts(root, texts, maxNodes = 48)
+            val joined = texts.joinToString(" ").lowercase()
+            val hasAnswerDecline = (joined.contains("decline") || joined.contains("reject")) &&
+                (joined.contains("answer") || joined.contains("accept"))
+            val hasInCallControls = (joined.contains("end call") || joined.contains("hang up")) &&
+                (joined.contains("mute") || joined.contains("speaker"))
+            val hasCallingHeader = joined.contains("incoming voice call") ||
+                joined.contains("incoming video call") ||
+                joined.contains("whatsapp voice call") ||
+                joined.contains("whatsapp video call") ||
+                joined.contains("ongoing call")
+            hasAnswerDecline || hasInCallControls || hasCallingHeader
+        } finally {
+            @Suppress("DEPRECATION")
+            runCatching { root.recycle() }
+        }
     }
 
     private fun isZenExempt(pkg: String): Boolean {

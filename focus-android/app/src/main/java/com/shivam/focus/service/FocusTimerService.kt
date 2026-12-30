@@ -18,6 +18,7 @@ import com.shivam.focus.R
 import com.shivam.focus.data.db.FocusModeType
 import com.shivam.focus.data.db.FocusSessionEntity
 import com.shivam.focus.domain.StreakCalculator
+import com.shivam.focus.engine.FeedbackEngine
 import com.shivam.focus.ui.MainActivity
 import com.shivam.focus.widget.FocusGoalWidget
 import com.shivam.focus.widget.StreakRibbonWidget
@@ -56,6 +57,7 @@ data class TimerLiveState(
     val ambientSoundKey: String = "none",
     val lastCompletedEventId: Long = 0L,
     val lastSessionId: Long? = null,
+    val lastSessionStartMs: Long = 0L,
     val lastSessionAborted: Boolean = false,
     val lastSessionDurationSec: Int = 0
 )
@@ -207,6 +209,7 @@ class FocusTimerService : Service() {
             )
         }
         startForeground(NOTIFICATION_ID, buildNotification(FocusTimerStateHolder.state.value))
+        FeedbackEngine.playSessionStart(this)
         audioEngine.start(soundKey)
         syncFloatingBubble(active = true)
         startTicker()
@@ -324,12 +327,14 @@ class FocusTimerService : Service() {
         if (nextPaused) {
             commitActiveTimers(cur, nowRealtime)
             audioEngine.stop()
+            FeedbackEngine.playSessionPause(this)
         } else {
             phaseStartRealtimeMs = nowRealtime
             if (cur.phase == PomodoroPhase.WORK) {
                 segmentStartRealtimeMs = nowRealtime
                 audioEngine.start(cur.ambientSoundKey)
             }
+            FeedbackEngine.playSessionStart(this)
         }
         FocusTimerStateHolder.update {
             it.copy(
@@ -359,7 +364,9 @@ class FocusTimerService : Service() {
         sessionSaved = true
         val countedComplete = !aborted && workDurationSec >= 60
         if (countedComplete) {
-            audioEngine.playCompletionChime()
+            FeedbackEngine.playSessionComplete(this)
+        } else {
+            FeedbackEngine.playSessionPause(this)
         }
 
         val now = System.currentTimeMillis()
@@ -405,11 +412,13 @@ class FocusTimerService : Service() {
             runCatching { FocusGoalWidget().updateAll(applicationContext) }
             runCatching { StreakRibbonWidget().updateAll(applicationContext) }
 
+            val sessionStartMs = cur.startTimeMs.takeIf { it > 0L } ?: (now - workDurationSec * 1000L)
             FocusTimerStateHolder.update {
                 TimerLiveState(
                     isRunning = false,
                     lastCompletedEventId = now,
                     lastSessionId = savedId,
+                    lastSessionStartMs = sessionStartMs,
                     lastSessionAborted = aborted,
                     lastSessionDurationSec = workDurationSec,
                     mode = cur.mode,

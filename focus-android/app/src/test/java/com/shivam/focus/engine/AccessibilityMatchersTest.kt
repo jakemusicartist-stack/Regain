@@ -219,4 +219,24 @@ class AccessibilityMatchersTest {
             )
         )
     }
+
+    @Test
+    fun socialMediaStrictBlock_blocksDuringFocusWithZeroEmergencyBypass() {
+        val socialPkg = "com.instagram.android"
+        ActivePolicyCache.grantLocalEmergencyPass(socialPkg, 999_999L)
+
+        // Off-focus: social media is allowed
+        val offFocus = PolicySnapshot(
+            socialMediaBlockedPackages = setOf(socialPkg),
+            isFocusWorkActive = false
+        )
+        assertEquals(BlockReason.NONE, AccessibilityMatchers.evaluatePackageBlock(socialPkg, offFocus, 1000L))
+
+        // Active focus: strictly blocked EVEN IF an emergency pass exists
+        val onFocus = offFocus.copy(isFocusWorkActive = true)
+        assertEquals(
+            BlockReason.SOCIAL_MEDIA_STRICT_BLOCK,
+            AccessibilityMatchers.evaluatePackageBlock(socialPkg, onFocus, 1000L)
+        )
+    }
 }

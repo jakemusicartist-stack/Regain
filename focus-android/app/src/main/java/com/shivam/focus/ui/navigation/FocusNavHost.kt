@@ -106,6 +106,7 @@ fun FocusNavHost(
     val showBottomBar = currentRoute in setOf(
         FocusRoutes.HOME,
         FocusRoutes.BLOCKS,
+        FocusRoutes.BLOCKS_VAULT,
         FocusRoutes.PLANNER,
         FocusRoutes.INSIGHTS
     )
@@ -251,7 +252,8 @@ fun FocusNavHost(
                         onOpenSettings = { navController.navigate(FocusRoutes.SETTINGS) }
                     )
                 }
-                composable(FocusRoutes.BLOCKS) { BlocksScreen() }
+                composable(FocusRoutes.BLOCKS) { BlocksScreen(initialSubTab = 0) }
+                composable(FocusRoutes.BLOCKS_VAULT) { BlocksScreen(initialSubTab = 3) }
                 composable(FocusRoutes.PLANNER) { PlannerScreen() }
                 composable(FocusRoutes.INSIGHTS) { InsightsScreen() }
                 composable(FocusRoutes.TIMER) {
@@ -272,6 +274,13 @@ fun FocusNavHost(
                         sessionId = entry.arguments?.getLong("sessionId") ?: 0L,
                         aborted = entry.arguments?.getBoolean("aborted") ?: false,
                         durationSec = entry.arguments?.getInt("durationSec") ?: 0,
+                        sessionStartMs = timerLive.lastSessionStartMs,
+                        onOpenVault = {
+                            navController.navigate(FocusRoutes.BLOCKS_VAULT) {
+                                popUpTo(FocusRoutes.HOME) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        },
                         onDone = {
                             navController.navigate(FocusRoutes.HOME) {
                                 popUpTo(FocusRoutes.HOME) { inclusive = false }

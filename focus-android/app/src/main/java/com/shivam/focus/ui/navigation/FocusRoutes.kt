@@ -4,6 +4,7 @@ object FocusRoutes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home"
     const val BLOCKS = "blocks"
+    const val BLOCKS_VAULT = "blocks_vault"
     const val PLANNER = "planner"
     const val INSIGHTS = "insights"
     const val TIMER = "timer"

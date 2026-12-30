@@ -86,7 +86,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BlocksScreen() {
+fun BlocksScreen(initialSubTab: Int = 0) {
     val context = LocalContext.current
     val repo = remember { FocusApplication.instance.container.repository }
     val scope = rememberCoroutineScope()
@@ -104,8 +104,8 @@ fun BlocksScreen() {
         isLoadingApps = false
     }
 
-    var subTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Apps", "YouTube", "Web", "Inbox", "Strict")
+    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab.coerceIn(0, 4)) }
+    val tabs = listOf("Apps", "YouTube", "Web", "Vault", "Strict")
     val canvas = LocalCanvasColor.current
 
     Box(
@@ -199,10 +199,31 @@ private fun AppsAndLimitsTab(
     onUpsertRule: (BlockedAppRuleEntity) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
+    var filterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Social, 2=Blocked
     val ruleMap = remember(rules) { rules.associateBy { it.packageName } }
-    val filtered = remember(installedApps, search) {
-        if (search.isBlank()) installedApps else installedApps.filter {
-            it.appName.contains(search, ignoreCase = true) || it.packageName.contains(search, ignoreCase = true)
+    val socialCount = remember(installedApps, ruleMap) {
+        installedApps.count { (ruleMap[it.packageName]?.category ?: it.category).equals("social_media", ignoreCase = true) }
+    }
+    val blockedCount = remember(installedApps, ruleMap) {
+        installedApps.count {
+            val r = ruleMap[it.packageName]
+            r?.blockDuringFocus == true || r?.category.equals("social_media", ignoreCase = true)
+        }
+    }
+    val filtered = remember(installedApps, search, filterMode, ruleMap) {
+        installedApps.filter { app ->
+            val matchesSearch = search.isBlank() ||
+                app.appName.contains(search, ignoreCase = true) ||
+                app.packageName.contains(search, ignoreCase = true)
+            val rule = ruleMap[app.packageName]
+            val isSocial = (rule?.category ?: app.category).equals("social_media", ignoreCase = true)
+            val isBlocked = rule?.blockDuringFocus == true || isSocial
+            val matchesFilter = when (filterMode) {
+                1 -> isSocial
+                2 -> isBlocked
+                else -> true
+            }
+            matchesSearch && matchesFilter
         }
     }
 
@@ -214,6 +235,13 @@ private fun AppsAndLimitsTab(
                 placeholder = "Search apps...",
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RegainPillChip("All (${installedApps.size})", filterMode == 0, { filterMode = 0 }, textStyle = MaterialTheme.typography.labelSmall)
+                RegainPillChip("Social ($socialCount)", filterMode == 1, { filterMode = 1 }, accentColor = FocusColors.AccentWarning, textStyle = MaterialTheme.typography.labelSmall)
+                RegainPillChip("Blocked ($blockedCount)", filterMode == 2, { filterMode = 2 }, textStyle = MaterialTheme.typography.labelSmall)
+            }
         }
         item {
             val scope = rememberCoroutineScope()
@@ -282,7 +310,11 @@ private fun AppsAndLimitsTab(
                 appName = app.appName,
                 category = app.category
             )
-            TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+            val isSocial = currentRule.category.equals("social_media", ignoreCase = true)
+            TelemetryCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = if (isSocial) FocusColors.AccentWarning.copy(alpha = 0.45f) else FocusColors.BorderHairline
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -293,25 +325,45 @@ private fun AppsAndLimitsTab(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(app.appName, style = MaterialTheme.typography.titleMedium)
-                            if (currentRule.dailyLimitMinutes > 0) {
+                            val meta = buildList {
+                                if (isSocial) add("Social • Strict during study")
+                                if (currentRule.dailyLimitMinutes > 0) add("${currentRule.usedTodayMinutes}m / ${currentRule.dailyLimitMinutes}m")
+                            }.joinToString(" · ")
+                            if (meta.isNotEmpty()) {
                                 Text(
-                                    text = "${currentRule.usedTodayMinutes}m / ${currentRule.dailyLimitMinutes}m",
+                                    text = meta,
                                     style = MaterialTheme.typography.labelSmall.tabular(),
-                                    color = FocusColors.AccentPrimary
+                                    color = if (isSocial) FocusColors.AccentWarning else FocusColors.AccentPrimary
                                 )
                             }
                         }
                     }
                     RegainSwitch(
-                        checked = currentRule.blockDuringFocus,
+                        checked = currentRule.blockDuringFocus || isSocial,
                         onCheckedChange = { checked ->
-                            onUpsertRule(currentRule.copy(blockDuringFocus = checked))
+                            val nextCategory = if (!checked && isSocial) "other" else currentRule.category
+                            onUpsertRule(currentRule.copy(blockDuringFocus = checked, category = nextCategory))
                         }
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val limitScope = rememberCoroutineScope()
+                    RegainPillChip(
+                        text = if (isSocial) "Social ★" else "+ Social",
+                        selected = isSocial,
+                        accentColor = FocusColors.AccentWarning,
+                        onClick = {
+                            onUpsertRule(
+                                currentRule.copy(
+                                    category = if (isSocial) "other" else "social_media",
+                                    blockDuringFocus = if (!isSocial) true else currentRule.blockDuringFocus,
+                                    blockNotifications = if (!isSocial) true else currentRule.blockNotifications
+                                )
+                            )
+                        },
+                        textStyle = MaterialTheme.typography.labelSmall
+                    )
                     listOf(0 to "Off", 10 to "10m", 15 to "15m", 30 to "30m", 60 to "1h", 120 to "2h").forEach { (mins, label) ->
                         RegainPillChip(
                             text = label,

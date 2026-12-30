@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,12 +23,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +68,7 @@ import com.shivam.focus.ui.components.RegainSwitch
 import com.shivam.focus.ui.components.TelemetryCard
 import com.shivam.focus.ui.components.TelemetryPillButton
 import com.shivam.focus.ui.theme.FocusColors
+import com.shivam.focus.ui.theme.FocusRadii
 import com.shivam.focus.ui.theme.LocalCanvasColor
 import com.shivam.focus.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +118,7 @@ fun PlannerScreen() {
                             name = "Deep Study",
                             startMinuteOfDay = 18 * 60,
                             endMinuteOfDay = 21 * 60,
-                            daysOfWeekMask = 0b0111111
+                            daysOfWeekMask = 0b0011111
                         )
                         errorBanner = null
                         showEditor = true
@@ -137,6 +145,12 @@ fun PlannerScreen() {
                     item {
                         TelemetryCard(modifier = Modifier.fillMaxWidth()) {
                             Text("No routines yet", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Schedule automatic study blocks with modern time pickers.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = FocusColors.TextSecondary
+                            )
                             Spacer(Modifier.height(12.dp))
                             TelemetryPillButton(
                                 text = "Add Routine",
@@ -173,7 +187,7 @@ fun PlannerScreen() {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(routine.name, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    text = "${formatMinute(routine.startMinuteOfDay)} – ${formatMinute(routine.endMinuteOfDay)} • ${formatDaysMask(routine.daysOfWeekMask)}",
+                                    text = "${formatMinute(routine.startMinuteOfDay)} – ${formatMinute(routine.endMinuteOfDay)} (${formatDuration(routine.startMinuteOfDay, routine.endMinuteOfDay)}) • ${formatDaysMask(routine.daysOfWeekMask)}",
                                     style = MaterialTheme.typography.bodyMedium.tabular(),
                                     color = FocusColors.AccentPrimary
                                 )
@@ -210,15 +224,27 @@ fun PlannerScreen() {
                             OutlinedButton(
                                 onClick = {
                                     ActiveRoutineHolder.setActive(if (isManuallyActive) null else routine.id)
-                                }
+                                },
+                                shape = RoundedCornerShape(FocusRadii.Pill)
                             ) {
                                 Text(
                                     text = if (isManuallyActive) "Stop" else "Start Now",
                                     color = if (isManuallyActive) FocusColors.AccentWarning else FocusColors.AccentPrimary
                                 )
                             }
-                            IconButton(onClick = { scope.launch { repo.deleteRoutine(routine.id) } }) {
-                                Icon(Icons.Rounded.Delete, "Delete", tint = FocusColors.TextMuted)
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        editingRoutine = routine
+                                        errorBanner = null
+                                        showEditor = true
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Edit, "Edit", tint = FocusColors.TextSecondary)
+                                }
+                                IconButton(onClick = { scope.launch { repo.deleteRoutine(routine.id) } }) {
+                                    Icon(Icons.Rounded.Delete, "Delete", tint = FocusColors.TextMuted)
+                                }
                             }
                         }
                     }
@@ -252,7 +278,7 @@ fun PlannerScreen() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun RoutineEditorDialog(
     initial: FocusRoutineEntity,
@@ -274,6 +300,16 @@ private fun RoutineEditorDialog(
     var blockWeb by remember { mutableStateOf(initial.blockWebsites) }
     var blockNotifs by remember { mutableStateOf(initial.blockNotifications) }
     var selectedPkgs by remember { mutableStateOf(initialSelectedApps) }
+    var appSearch by remember { mutableStateOf("") }
+
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+
+    val visibleApps = remember(installedApps, appSearch) {
+        if (appSearch.isBlank()) installedApps else installedApps.filter {
+            it.appName.contains(appSearch, ignoreCase = true)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -311,35 +347,36 @@ private fun RoutineEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF0C0F0D))
-                        .border(0.75.dp, FocusColors.BorderHairline, RoundedCornerShape(16.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                // Modern tappable Start / End time cards opening Material 3 TimePicker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Start ${formatMinute(startMin)}", style = MaterialTheme.typography.titleMedium.tabular(), color = FocusColors.AccentPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            RegainPillChip("-15m", false, { startMin = (startMin - 15).coerceAtLeast(0) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("-1m", false, { startMin = (startMin - 1).coerceAtLeast(0) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("+1m", false, { startMin = (startMin + 1).coerceAtMost(23 * 60 + 59) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("+15m", false, { startMin = (startMin + 15).coerceAtMost(23 * 60 + 59) }, textStyle = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("End ${formatMinute(endMin)}", style = MaterialTheme.typography.titleMedium.tabular(), color = FocusColors.AccentPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            RegainPillChip("-15m", false, { endMin = (endMin - 15).coerceAtLeast(15) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("-1m", false, { endMin = (endMin - 1).coerceAtLeast(1) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("+1m", false, { endMin = (endMin + 1).coerceAtMost(24 * 60) }, textStyle = MaterialTheme.typography.labelSmall)
-                            RegainPillChip("+15m", false, { endMin = (endMin + 15).coerceAtMost(24 * 60) }, textStyle = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    TimePickerCard(
+                        label = "Start Time",
+                        timeText = formatMinute(startMin),
+                        onClick = { showStartPicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TimePickerCard(
+                        label = "End Time",
+                        timeText = formatMinute(endMin),
+                        onClick = { showEndPicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+                Text(
+                    text = "Duration: ${formatDuration(startMin, endMin)}",
+                    style = MaterialTheme.typography.labelLarge.tabular(),
+                    color = FocusColors.AccentPrimary
+                )
 
+                // Day presets + individual day toggles
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RegainPillChip("Daily", mask == 0b1111111, { mask = 0b1111111 }, textStyle = MaterialTheme.typography.labelSmall)
+                    RegainPillChip("Weekdays", mask == 0b0011111, { mask = 0b0011111 }, textStyle = MaterialTheme.typography.labelSmall)
+                    RegainPillChip("Weekends", mask == 0b1100000, { mask = 0b1100000 }, textStyle = MaterialTheme.typography.labelSmall)
+                }
                 val dayLabels = listOf("M", "T", "W", "T", "F", "S", "S")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     dayLabels.forEachIndexed { bit, lbl ->
@@ -361,9 +398,15 @@ private fun RoutineEditorDialog(
                 SettingToggleRow("Website Study Mode", null, blockWeb) { blockWeb = it }
                 SettingToggleRow("Silence Notifications", null, blockNotifs) { blockNotifs = it }
 
-                Text("Blocked Apps", style = MaterialTheme.typography.labelSmall)
+                Text("Blocked Apps (${selectedPkgs.size} selected)", style = MaterialTheme.typography.labelSmall)
+                RegainInputField(
+                    value = appSearch,
+                    onValueChange = { appSearch = it },
+                    placeholder = "Filter apps...",
+                    modifier = Modifier.fillMaxWidth()
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    installedApps.take(18).forEach { app ->
+                    visibleApps.take(40).forEach { app ->
                         val sel = selectedPkgs.contains(app.packageName)
                         RegainPillChip(
                             text = app.appName,
@@ -378,7 +421,7 @@ private fun RoutineEditorDialog(
             }
             Spacer(Modifier.height(14.dp))
             TelemetryPillButton(
-                text = "Save Routine",
+                text = if (initial.id == 0L) "Create Routine" else "Save Changes",
                 onClick = {
                     onSave(
                         initial.copy(
@@ -403,17 +446,142 @@ private fun RoutineEditorDialog(
             }
         }
     }
+
+    if (showStartPicker) {
+        NativeTimePickerModal(
+            title = "Select Start Time",
+            initialMinuteOfDay = startMin,
+            onDismiss = { showStartPicker = false },
+            onConfirm = { newMin ->
+                startMin = newMin
+                showStartPicker = false
+            }
+        )
+    }
+    if (showEndPicker) {
+        NativeTimePickerModal(
+            title = "Select End Time",
+            initialMinuteOfDay = endMin,
+            onDismiss = { showEndPicker = false },
+            onConfirm = { newMin ->
+                endMin = newMin
+                showEndPicker = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TimePickerCard(
+    label: String,
+    timeText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0C0F0D))
+            .border(0.85.dp, FocusColors.AccentPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
+            Spacer(Modifier.height(2.dp))
+            Text(timeText, style = MaterialTheme.typography.titleLarge.tabular(), color = FocusColors.AccentPrimary)
+        }
+        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = FocusColors.AccentPrimary)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NativeTimePickerModal(
+    title: String,
+    initialMinuteOfDay: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val state = rememberTimePickerState(
+        initialHour = (initialMinuteOfDay / 60).coerceIn(0, 23),
+        initialMinute = (initialMinuteOfDay % 60).coerceIn(0, 59),
+        is24Hour = true
+    )
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        val shape = RoundedCornerShape(28.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(shape)
+                .background(Color(0xFF131814))
+                .border(1.dp, FocusColors.BorderHairline, shape)
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = FocusColors.TextPrimary)
+            Spacer(Modifier.height(16.dp))
+            TimePicker(
+                state = state,
+                colors = TimePickerDefaults.colors(
+                    clockDialColor = Color(0xFF0C0F0D),
+                    selectorColor = FocusColors.AccentPrimary,
+                    containerColor = Color(0xFF131814),
+                    timeSelectorSelectedContainerColor = FocusColors.AccentPrimaryDim,
+                    timeSelectorUnselectedContainerColor = Color(0xFF0C0F0D),
+                    timeSelectorSelectedContentColor = FocusColors.AccentPrimary,
+                    timeSelectorUnselectedContentColor = FocusColors.TextPrimary,
+                    clockDialSelectedContentColor = FocusColors.CtaWhiteContent,
+                    clockDialUnselectedContentColor = FocusColors.TextSecondary
+                )
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(FocusRadii.Pill)
+                ) {
+                    Text("Cancel", color = FocusColors.TextSecondary)
+                }
+                TelemetryPillButton(
+                    text = "Set Time",
+                    onClick = { onConfirm(state.hour * 60 + state.minute) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
 }
 
 private fun formatMinute(minOfDay: Int): String {
-    val h = (minOfDay / 60).coerceIn(0, 24)
-    val m = (minOfDay % 60).coerceIn(0, 59)
+    val normalized = ((minOfDay % 1440) + 1440) % 1440
+    val h = normalized / 60
+    val m = normalized % 60
     return "%02d:%02d".format(h, m)
+}
+
+private fun formatDuration(startMin: Int, endMin: Int): String {
+    val diff = if (endMin > startMin) endMin - startMin else (1440 - startMin) + endMin
+    val h = diff / 60
+    val m = diff % 60
+    return when {
+        h > 0 && m > 0 -> "${h}h ${m}m"
+        h > 0 -> "${h}h"
+        else -> "${m}m"
+    }
 }
 
 private fun formatDaysMask(mask: Int): String {
     if (mask == 0b1111111) return "Daily"
     if (mask == 0b0011111) return "Mon–Fri"
+    if (mask == 0b1100000) return "Weekends"
     val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     return names.filterIndexed { bit, _ -> (mask and (1 shl bit)) != 0 }.joinToString(", ")
 }

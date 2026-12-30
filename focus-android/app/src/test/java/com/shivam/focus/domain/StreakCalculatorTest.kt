@@ -55,4 +55,40 @@ class StreakCalculatorTest {
         assertEquals(1, freezePair.first)
         assertEquals(monday.toEpochDay(), freezePair.second)
     }
+
+    @Test
+    fun longestStreakAndEarlyExitFocusTimeCountTowardDailyGoal() {
+        val day1 = LocalDate.of(2026, 12, 20)
+        val day2 = day1.plusDays(1)
+        val day3 = day1.plusDays(2)
+        val d2Start = day2.atTime(9, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+        val stored = listOf(
+            StreakDayEntity(day1.toEpochDay(), 120, 120, StreakStatus.COMPLETED.name),
+            StreakDayEntity(day2.toEpochDay(), 120, 120, StreakStatus.COMPLETED.name)
+        )
+        val earlyExitLong = FocusSessionEntity(
+            id = 42,
+            mode = "POMODORO",
+            startTimeMs = d2Start,
+            endTimeMs = d2Start + 7_200_000L,
+            plannedDurationSec = 7200,
+            actualDurationSec = 7200,
+            completed = false,
+            aborted = true,
+            strictModeUsed = true
+        )
+        assertEquals(7200, StreakCalculator.totalFocusedSecondsForDay(listOf(earlyExitLong), day2.toEpochDay(), ZoneOffset.UTC))
+
+        val (summary, _) = StreakCalculator.computeSummary(
+            storedDays = stored,
+            sessions = emptyList(),
+            todayEpochDay = day3.toEpochDay(),
+            dailyGoalMinutes = 120,
+            storedFreezesRemaining = 2,
+            storedFreezeWeekAnchor = StreakCalculator.mondayOfWeek(day3.toEpochDay()),
+            zoneId = ZoneOffset.UTC
+        )
+        assertEquals(2, summary.longestStreak)
+    }
 }

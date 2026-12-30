@@ -61,11 +61,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.shivam.focus.engine.FeedbackEngine
 import com.shivam.focus.ui.theme.FocusColors
 import com.shivam.focus.ui.theme.FocusMotion
 import com.shivam.focus.ui.theme.FocusRadii
@@ -148,8 +150,12 @@ fun TelemetryPillButton(
         animationSpec = FocusMotion.tactileSpring(),
         label = "pillScale"
     )
+    val view = LocalView.current
     Button(
-        onClick = onClick,
+        onClick = {
+            FeedbackEngine.playTap(view = view)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(FocusRadii.Pill),
@@ -453,6 +459,7 @@ fun RegainSwitch(
         label = "switchThumbW"
     )
 
+    val view = LocalView.current
     Box(
         modifier = modifier
             .width(48.dp)
@@ -465,7 +472,10 @@ fun RegainSwitch(
                 indication = null,
                 enabled = enabled,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
+                onClick = {
+                    FeedbackEngine.playTap(view = view)
+                    onCheckedChange(!checked)
+                }
             ),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -515,6 +525,7 @@ fun RegainPillChip(
         label = "chipText"
     )
 
+    val view = LocalView.current
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -528,7 +539,10 @@ fun RegainPillChip(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 enabled = enabled,
-                onClick = onClick
+                onClick = {
+                    FeedbackEngine.playTap(view = view)
+                    onClick()
+                }
             )
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center

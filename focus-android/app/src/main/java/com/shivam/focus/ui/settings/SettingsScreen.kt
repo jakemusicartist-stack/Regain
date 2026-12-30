@@ -287,8 +287,19 @@ fun SettingsScreen(
                     scope.launch { repo.updateSettings { s -> s.copy(oledPitchBlack = it) } }
                 }
                 Spacer(Modifier.height(10.dp))
-                SettingToggleRow("Haptics", null, settings.hapticsEnabled) {
-                    scope.launch { repo.updateSettings { s -> s.copy(hapticsEnabled = it) } }
+                SettingToggleRow("Sound Effects", "Crisp chimes for start, pause, complete & blocks", settings.soundEffectsEnabled) {
+                    scope.launch {
+                        repo.updateSettings { s -> s.copy(soundEffectsEnabled = it) }
+                        com.shivam.focus.engine.FeedbackEngine.syncPrefs(it, settings.hapticsEnabled)
+                        if (it) com.shivam.focus.engine.FeedbackEngine.playSessionStart(context)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SettingToggleRow("Haptics", "Subtle tactile clicks & intercept pulses", settings.hapticsEnabled) {
+                    scope.launch {
+                        repo.updateSettings { s -> s.copy(hapticsEnabled = it) }
+                        com.shivam.focus.engine.FeedbackEngine.syncPrefs(settings.soundEffectsEnabled, it)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 SettingToggleRow("Dynamic Streak Icon", null, settings.dynamicLauncherIcon) {

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.shivam.focus.FocusApplication
 import com.shivam.focus.engine.ActivePolicyCache
 import com.shivam.focus.engine.BlockReason
+import com.shivam.focus.engine.FeedbackEngine
 import com.shivam.focus.service.ActiveRoutineHolder
 import com.shivam.focus.service.FocusTimerService
 import com.shivam.focus.service.FocusTimerStateHolder
@@ -102,6 +103,7 @@ class BlockOverlayActivity : ComponentActivity() {
         }.getOrDefault(pkg.ifBlank { "Distracting App" })
 
         val repo = FocusApplication.instance.container.repository
+        FeedbackEngine.playBlockIntercept(this)
 
         setContent {
             FocusTheme(oledBlack = false) {
@@ -175,7 +177,8 @@ private fun BlockOverlayContent(
     onEmergencyHoldExit: () -> Unit
 ) {
     val snapshot = ActivePolicyCache.snapshot
-    val strict = snapshot.effectiveStrictMode || reason == BlockReason.UNINSTALL_PROTECTION
+    val isStrictSocial = reason == BlockReason.SOCIAL_MEDIA_STRICT_BLOCK
+    val strict = snapshot.effectiveStrictMode || reason == BlockReason.UNINSTALL_PROTECTION || isStrictSocial
     val scope = rememberCoroutineScope()
     var coachPrompt by remember { mutableStateOf("Protect your attention block. Return to what matters right now.") }
     var passMessage by remember { mutableStateOf<String?>(null) }
@@ -190,6 +193,7 @@ private fun BlockOverlayContent(
 
     val accent = if (strict) FocusColors.AccentWarning else FocusColors.StateBlocked
     val headline = when (reason) {
+        BlockReason.SOCIAL_MEDIA_STRICT_BLOCK -> "Social Media Strictly Blocked"
         BlockReason.SHORTS_OR_REELS -> "Short-Form Feed Intercepted"
         BlockReason.YOUTUBE_DISTRACTION -> "Outside Study Channels"
         BlockReason.YOUTUBE_HOMEPAGE -> "YouTube Home Hidden"
@@ -350,7 +354,15 @@ private fun BlockOverlayContent(
                     onClick = onReturnToFocus
                 )
 
-                if (strict) {
+                if (isStrictSocial && !snapshot.effectiveStrictMode) {
+                    Text(
+                        text = "Social media apps are strictly blocked with zero bypass during active study sessions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FocusColors.AccentWarning,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (strict) {
                     Text(
                         text = "Strict Lock active. Holding 10s ends any running session as Aborted and forfeits today's streak credit.",
                         style = MaterialTheme.typography.bodySmall,

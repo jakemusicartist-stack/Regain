@@ -23,6 +23,8 @@ data class FocusSettingsState(
     val dailyGoalMinutes: Int = 240,
     val oledPitchBlack: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
+    val socialMediaSeeded: Boolean = false,
     val dynamicLauncherIcon: Boolean = true,
     val blockYoutubeShorts: Boolean = true,
     val blockInstagramReels: Boolean = true,
@@ -55,6 +57,8 @@ class FocusPreferences(private val context: Context) {
         val DAILY_GOAL_MIN = intPreferencesKey("daily_goal_min")
         val OLED_BLACK = booleanPreferencesKey("oled_black")
         val HAPTICS = booleanPreferencesKey("haptics")
+        val SOUND_EFFECTS = booleanPreferencesKey("sound_effects")
+        val SOCIAL_MEDIA_SEEDED = booleanPreferencesKey("social_media_seeded")
         val DYNAMIC_ICON = booleanPreferencesKey("dynamic_icon")
         val BLOCK_SHORTS = booleanPreferencesKey("block_shorts")
         val BLOCK_REELS = booleanPreferencesKey("block_reels")
@@ -86,6 +90,8 @@ class FocusPreferences(private val context: Context) {
             dailyGoalMinutes = p[Keys.DAILY_GOAL_MIN] ?: 240,
             oledPitchBlack = p[Keys.OLED_BLACK] ?: false,
             hapticsEnabled = p[Keys.HAPTICS] ?: true,
+            soundEffectsEnabled = p[Keys.SOUND_EFFECTS] ?: true,
+            socialMediaSeeded = p[Keys.SOCIAL_MEDIA_SEEDED] ?: false,
             dynamicLauncherIcon = p[Keys.DYNAMIC_ICON] ?: true,
             blockYoutubeShorts = p[Keys.BLOCK_SHORTS] ?: true,
             blockInstagramReels = p[Keys.BLOCK_REELS] ?: true,
@@ -121,6 +127,8 @@ class FocusPreferences(private val context: Context) {
                 dailyGoalMinutes = p[Keys.DAILY_GOAL_MIN] ?: 240,
                 oledPitchBlack = p[Keys.OLED_BLACK] ?: false,
                 hapticsEnabled = p[Keys.HAPTICS] ?: true,
+                soundEffectsEnabled = p[Keys.SOUND_EFFECTS] ?: true,
+                socialMediaSeeded = p[Keys.SOCIAL_MEDIA_SEEDED] ?: false,
                 dynamicLauncherIcon = p[Keys.DYNAMIC_ICON] ?: true,
                 blockYoutubeShorts = p[Keys.BLOCK_SHORTS] ?: true,
                 blockInstagramReels = p[Keys.BLOCK_REELS] ?: true,
@@ -150,6 +158,8 @@ class FocusPreferences(private val context: Context) {
             p[Keys.DAILY_GOAL_MIN] = next.dailyGoalMinutes
             p[Keys.OLED_BLACK] = next.oledPitchBlack
             p[Keys.HAPTICS] = next.hapticsEnabled
+            p[Keys.SOUND_EFFECTS] = next.soundEffectsEnabled
+            p[Keys.SOCIAL_MEDIA_SEEDED] = next.socialMediaSeeded
             p[Keys.DYNAMIC_ICON] = next.dynamicLauncherIcon
             p[Keys.BLOCK_SHORTS] = next.blockYoutubeShorts
             p[Keys.BLOCK_REELS] = next.blockInstagramReels

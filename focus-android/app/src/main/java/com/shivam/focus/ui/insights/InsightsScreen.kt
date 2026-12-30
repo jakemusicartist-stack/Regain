@@ -1,9 +1,10 @@
 package com.shivam.focus.ui.insights
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,17 +53,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shivam.focus.FocusApplication
+import com.shivam.focus.data.db.StreakStatus
+import com.shivam.focus.data.prefs.FocusSettingsState
 import com.shivam.focus.domain.StreakCalculator
 import com.shivam.focus.domain.StreakSummary
 import com.shivam.focus.engine.DailyTelemetry
 import com.shivam.focus.engine.UsageStatsHelper
 import com.shivam.focus.service.FocusTimerStateHolder
 import com.shivam.focus.ui.components.AmbientTopAura
+import com.shivam.focus.ui.components.RegainPillChip
 import com.shivam.focus.ui.components.TelemetryCard
 import com.shivam.focus.ui.home.formatFocusCompact
 import com.shivam.focus.ui.home.formatMinutesCompact
 import com.shivam.focus.ui.theme.FocusColors
 import com.shivam.focus.ui.theme.FocusMotion
+import com.shivam.focus.ui.theme.FocusRadii
 import com.shivam.focus.ui.theme.LocalCanvasColor
 import com.shivam.focus.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
@@ -69,16 +83,17 @@ fun InsightsScreen() {
     val context = LocalContext.current
     val repo = remember { FocusApplication.instance.container.repository }
     val scope = rememberCoroutineScope()
+    val settings by repo.settings.collectAsStateWithLifecycle(initialValue = FocusSettingsState())
     val sessions by repo.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
+    val streakDays by repo.streakDays.collectAsStateWithLifecycle(initialValue = emptyList())
     val streakSummary by repo.streakSummary.collectAsStateWithLifecycle(
-        initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null)
+        initialValue = StreakSummary(0, 0, 2, 2, emptyList(), null, 0)
     )
     val timerState by FocusTimerStateHolder.state.collectAsStateWithLifecycle()
     val liveWorkSec = if (timerState.isRunning) timerState.totalWorkElapsedSec else 0
 
     var telemetry by remember { mutableStateOf(DailyTelemetry(0, 0, emptyList())) }
     var weeklyScreenMin by remember { mutableStateOf<List<Int>>(List(7) { 0 }) }
-    var chartVisible by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -90,7 +105,6 @@ fun InsightsScreen() {
     }
 
     LaunchedEffect(resumeTick) {
-        chartVisible = true
         val (todayT, weekT) = withContext(Dispatchers.IO) {
             val t = UsageStatsHelper.queryTodayTelemetry(context)
             val today = LocalDate.now()
@@ -107,16 +121,22 @@ fun InsightsScreen() {
         weeklyScreenMin = weekT
     }
 
+    val zone = remember { ZoneId.systemDefault() }
     val today = LocalDate.now()
-    val todayFocusedSec = remember(sessions, today, liveWorkSec) {
-        val epoch = today.toEpochDay()
-        val counted = StreakCalculator.totalFocusedSecondsForDay(sessions, epoch)
+    val todayEpoch = today.toEpochDay()
+    // null = show All history, otherwise filter to the selected epochDay
+    var selectedEpochDay by remember { mutableStateOf<Long?>(todayEpoch) }
+
+    val streakDayMap = remember(streakDays) { streakDays.associateBy { it.epochDay } }
+    val recentDays = remember(todayEpoch) { (13 downTo 0).map { today.minusDays(it.toLong()) } }
+
+    val todayFocusedSec = remember(sessions, todayEpoch, liveWorkSec) {
+        val counted = StreakCalculator.totalFocusedSecondsForDay(sessions, todayEpoch)
         val base = if (counted >= 60) {
             counted
         } else {
-            val zone = ZoneId.systemDefault()
             sessions.filter {
-                Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == epoch
+                Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == todayEpoch
             }.sumOf { it.actualDurationSec }
         }
         base + liveWorkSec
@@ -133,13 +153,19 @@ fun InsightsScreen() {
         (6 downTo 0).map { today.minusDays(it.toLong()).format(fmt).take(2) }
     }
 
-    // Staggered rising animations for each bar (ui-ux-motion-craft staggering)
-    val focusFactors = (0..6).map { i ->
-        animateFloatAsState(
-            targetValue = if (chartVisible) 1f else 0f,
-            animationSpec = tween(durationMillis = 280, delayMillis = i * 35, easing = FocusMotion.Easing),
-            label = "focusBar$i"
-        ).value
+    val filteredSessions = remember(sessions, selectedEpochDay) {
+        val target = selectedEpochDay
+        if (target == null) sessions else sessions.filter {
+            Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == target
+        }
+    }
+
+    val selectedDayFocusSec = remember(sessions, selectedEpochDay, liveWorkSec, todayEpoch) {
+        val target = selectedEpochDay ?: return@remember sessions.sumOf { it.actualDurationSec } + liveWorkSec
+        val sum = sessions.filter {
+            Instant.ofEpochMilli(it.startTimeMs).atZone(zone).toLocalDate().toEpochDay() == target
+        }.sumOf { it.actualDurationSec }
+        if (target == todayEpoch) sum + liveWorkSec else sum
     }
 
     val canvas = LocalCanvasColor.current
@@ -160,13 +186,14 @@ fun InsightsScreen() {
                 Text("Insights", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
             }
 
+            // Primary metrics
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     TelemetryCard(modifier = Modifier.weight(1f)) {
-                        Text("Focused", style = MaterialTheme.typography.labelSmall)
+                        Text("Focused Today", style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             formatFocusCompact(todayFocusedSec),
@@ -185,55 +212,265 @@ fun InsightsScreen() {
                 }
             }
 
+            // Streak summary strip
             item {
                 TelemetryCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("7-Day Activity", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(14.dp))
-                    val maxVal = maxOf(
-                        weeklyFocusMin.maxOrNull() ?: 60,
-                        weeklyScreenMin.maxOrNull() ?: 60,
-                        60
-                    ).toFloat()
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(144.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val slotW = size.width / 7f
-                        val barW = slotW * 0.28f
-                        for (i in 0..6) {
-                            val factor = focusFactors[i]
-                            val focusH = (weeklyFocusMin[i] / maxVal) * size.height * factor
-                            val screenH = (weeklyScreenMin[i] / maxVal) * size.height * factor
-                            val baseX = i * slotW + slotW * 0.18f
-                            drawRoundRect(
-                                color = FocusColors.SurfaceElevated,
-                                topLeft = Offset(baseX + barW + 4f, size.height - screenH),
-                                size = Size(barW, screenH),
-                                cornerRadius = CornerRadius(8f, 8f)
-                            )
-                            drawRoundRect(
-                                color = FocusColors.AccentPrimary,
-                                topLeft = Offset(baseX, size.height - focusH),
-                                size = Size(barW, focusH),
-                                cornerRadius = CornerRadius(8f, 8f)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.LocalFireDepartment, null, tint = FocusColors.AccentWarning, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text("${streakSummary.currentStreak}d", style = MaterialTheme.typography.titleLarge.tabular())
+                                Text("Current", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        dayLabels.forEach { lbl ->
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.EmojiEvents, null, tint = FocusColors.AccentPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text("${streakSummary.longestStreak}d", style = MaterialTheme.typography.titleLarge.tabular())
+                                Text("Best", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AcUnit, null, tint = FocusColors.AccentPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text("${streakSummary.freezesRemainingThisWeek}/${streakSummary.freezesPerWeek}", style = MaterialTheme.typography.titleLarge.tabular())
+                                Text("Freezes", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
+                            }
                         }
                     }
                 }
             }
 
-            if (sessions.isNotEmpty()) {
-                item {
-                    Text("History", style = MaterialTheme.typography.titleLarge)
+            // 7-day bar chart with readable labels, legend, and instant full height
+            item {
+                TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("7-Day Activity", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(FocusColors.AccentPrimary))
+                                Text("Focus", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(FocusColors.SurfaceElevated))
+                                Text("Screen", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val maxVal = maxOf(
+                        weeklyFocusMin.maxOrNull() ?: 60,
+                        weeklyScreenMin.maxOrNull() ?: 60,
+                        60
+                    ).toFloat()
+                    // Numeric value labels above each day's focus bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        weeklyFocusMin.forEach { mins ->
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (mins > 0) formatMinutesCompact(mins) else "",
+                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                    color = FocusColors.AccentPrimary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                    ) {
+                        val slotW = size.width / 7f
+                        val barW = slotW * 0.30f
+                        val gap = 4f
+                        val baselineY = size.height
+                        // Subtle baseline
+                        drawLine(
+                            color = FocusColors.BorderHairline,
+                            start = Offset(0f, baselineY),
+                            end = Offset(size.width, baselineY),
+                            strokeWidth = 1.5f
+                        )
+                        for (i in 0..6) {
+                            val focusH = if (weeklyFocusMin[i] > 0) {
+                                ((weeklyFocusMin[i] / maxVal) * (size.height - 6f)).coerceAtLeast(10f)
+                            } else 0f
+                            val screenH = if (weeklyScreenMin[i] > 0) {
+                                ((weeklyScreenMin[i] / maxVal) * (size.height - 6f)).coerceAtLeast(6f)
+                            } else 0f
+                            val groupW = barW * 2f + gap
+                            val baseX = i * slotW + (slotW - groupW) / 2f
+                            if (screenH > 0f) {
+                                drawRoundRect(
+                                    color = FocusColors.SurfaceElevated,
+                                    topLeft = Offset(baseX + barW + gap, baselineY - screenH),
+                                    size = Size(barW, screenH),
+                                    cornerRadius = CornerRadius(8f, 8f)
+                                )
+                            }
+                            if (focusH > 0f) {
+                                drawRoundRect(
+                                    color = FocusColors.AccentPrimary,
+                                    topLeft = Offset(baseX, baselineY - focusH),
+                                    size = Size(barW, focusH),
+                                    cornerRadius = CornerRadius(8f, 8f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        dayLabels.forEach { lbl ->
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                            }
+                        }
+                    }
                 }
-                items(sessions.take(40), key = { it.id }) { s ->
+            }
+
+            // Day-by-day history selector (past 14 days + All)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("History Log", style = MaterialTheme.typography.titleLarge)
+                        RegainPillChip(
+                            text = "All Days",
+                            selected = selectedEpochDay == null,
+                            onClick = { selectedEpochDay = null },
+                            textStyle = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        recentDays.reversed().forEach { date ->
+                            val ep = date.toEpochDay()
+                            val selected = selectedEpochDay == ep
+                            val dayMin = StreakCalculator.totalFocusedSecondsForDay(sessions, ep) / 60
+                            val stored = streakDayMap[ep]
+                            val goal = stored?.goalMinutes ?: settings.dailyGoalMinutes
+                            val dotColor = when {
+                                stored?.status == StreakStatus.COMPLETED.name || (goal > 0 && dayMin >= goal) -> FocusColors.AccentPrimary
+                                stored?.status == StreakStatus.FROZEN.name -> FocusColors.AccentWarning
+                                dayMin > 0 -> FocusColors.AccentPrimary.copy(alpha = 0.5f)
+                                else -> FocusColors.SurfaceElevated
+                            }
+                            val dayNum = date.dayOfMonth.toString()
+                            val weekday = date.format(DateTimeFormatter.ofPattern("E")).take(2)
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) FocusColors.AccentPrimaryDim else FocusColors.SurfaceCard)
+                                    .border(
+                                        width = if (selected) 1.dp else 0.75.dp,
+                                        color = if (selected) FocusColors.AccentPrimary else FocusColors.BorderHairline,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { selectedEpochDay = ep }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(weekday, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                                Text(
+                                    dayNum,
+                                    style = MaterialTheme.typography.titleMedium.tabular(),
+                                    color = if (selected) FocusColors.AccentPrimary else FocusColors.TextPrimary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Selected day summary card
+            item {
+                val targetEp = selectedEpochDay
+                val headerText = if (targetEp == null) {
+                    "All Recorded Sessions"
+                } else {
+                    val d = LocalDate.ofEpochDay(targetEp)
+                    if (d == today) "Today • ${d.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                    else d.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+                }
+                val statusText = if (targetEp != null) {
+                    val stored = streakDayMap[targetEp]
+                    val goal = stored?.goalMinutes ?: settings.dailyGoalMinutes
+                    val countedMin = StreakCalculator.totalFocusedSecondsForDay(sessions, targetEp) / 60
+                    when {
+                        stored?.status == StreakStatus.COMPLETED.name || (goal > 0 && countedMin >= goal) -> "Goal Completed (${formatMinutesCompact(countedMin)} / ${formatMinutesCompact(goal)})"
+                        stored?.status == StreakStatus.FROZEN.name -> "Streak Freeze Used"
+                        targetEp == todayEpoch -> "${formatMinutesCompact((goal - countedMin).coerceAtLeast(0))} left of ${formatMinutesCompact(goal)} goal"
+                        countedMin > 0 -> "${formatMinutesCompact(countedMin)} / ${formatMinutesCompact(goal)} goal"
+                        else -> "Goal Missed"
+                    }
+                } else {
+                    "${sessions.size} total sessions"
+                }
+
+                TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(headerText, style = MaterialTheme.typography.titleMedium)
+                            Text(statusText, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+                        }
+                        Text(
+                            text = formatFocusCompact(selectedDayFocusSec),
+                            style = MaterialTheme.typography.titleLarge.tabular(),
+                            color = FocusColors.AccentPrimary
+                        )
+                    }
+                }
+            }
+
+            if (filteredSessions.isEmpty()) {
+                item {
+                    TelemetryCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No focus sessions logged for this day yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FocusColors.TextSecondary
+                        )
+                    }
+                }
+            } else {
+                items(filteredSessions.take(80), key = { it.id }) { s ->
                     val statusLabel = when {
                         s.aborted && s.actualDurationSec >= 60 -> "Early exit • Counted"
                         s.aborted -> "Aborted"
@@ -247,7 +484,7 @@ fun InsightsScreen() {
                     }
                     val timeStr = remember(s.startTimeMs) {
                         DateTimeFormatter.ofPattern("MMM d, HH:mm")
-                            .withZone(ZoneId.systemDefault())
+                            .withZone(zone)
                             .format(Instant.ofEpochMilli(s.startTimeMs))
                     }
 

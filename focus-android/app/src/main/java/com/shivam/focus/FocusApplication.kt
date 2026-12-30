@@ -144,7 +144,12 @@ class FocusApplication : Application() {
             }
 
             val todayEpoch = LocalDate.now().toEpochDay()
+            com.shivam.focus.engine.FeedbackEngine.syncPrefs(
+                soundEffectsEnabled = inputs.settings.soundEffectsEnabled,
+                hapticsEnabled = inputs.settings.hapticsEnabled
+            )
             val focusBlocked = inputs.apps.filter { it.blockDuringFocus }.map { it.packageName }.toSet()
+            val socialBlocked = inputs.apps.filter { it.category.equals("social_media", ignoreCase = true) }.map { it.packageName }.toSet()
             val notifBlocked = inputs.apps.filter { it.blockNotifications }.map { it.packageName }.toSet()
             val limitExceeded = inputs.apps.filter { rule ->
                 rule.dailyLimitMinutes > 0 &&
@@ -172,6 +177,7 @@ class FocusApplication : Application() {
 
             val snapshot = PolicySnapshot(
                 focusBlockedPackages = focusBlocked,
+                socialMediaBlockedPackages = socialBlocked,
                 routineBlockedPackages = routineApps,
                 limitExceededPackages = limitExceeded,
                 emergencyUnlockUntilMs = emergencyMap,

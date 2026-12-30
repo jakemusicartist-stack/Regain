@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 enum class BlockReason {
     NONE,
     APP_FOCUS_BLOCK,
+    SOCIAL_MEDIA_STRICT_BLOCK,
     DAILY_LIMIT_EXCEEDED,
     SHORTS_OR_REELS,
     YOUTUBE_DISTRACTION,
@@ -22,6 +23,22 @@ object AccessibilityMatchers {
     const val INSTAGRAM_PKG = "com.instagram.android"
     const val FACEBOOK_PKG = "com.facebook.katana"
     const val SNAPCHAT_PKG = "com.snapchat.android"
+
+    /** Sensible default social media apps strictly blocked during active focus/study sessions. */
+    val DEFAULT_SOCIAL_MEDIA_APPS: Map<String, String> = linkedMapOf(
+        "com.instagram.android" to "Instagram",
+        "com.facebook.katana" to "Facebook",
+        "com.facebook.lite" to "Facebook Lite",
+        "com.twitter.android" to "X (Twitter)",
+        "com.zhiliaoapp.musically" to "TikTok",
+        "com.ss.android.ugc.trill" to "TikTok",
+        "com.snapchat.android" to "Snapchat",
+        "com.reddit.frontpage" to "Reddit",
+        "com.instagram.barcelona" to "Threads",
+        "com.pinterest" to "Pinterest",
+        "com.discord" to "Discord",
+        "tv.twitch.android.app" to "Twitch"
+    )
 
     val SUPPORTED_BROWSERS: HashSet<String> = hashSetOf(
         "com.android.chrome",
@@ -100,6 +117,11 @@ object AccessibilityMatchers {
 
         if (snapshot.effectiveBlockUnsupportedBrowsers && KNOWN_OTHER_BROWSERS.contains(packageName)) {
             return BlockReason.UNSUPPORTED_BROWSER
+        }
+
+        // Strict social media block during active study/focus: zero emergency pass bypass.
+        if (snapshot.effectiveWorkBlockingActive && snapshot.socialMediaBlockedPackages.contains(packageName)) {
+            return BlockReason.SOCIAL_MEDIA_STRICT_BLOCK
         }
 
         if (ActivePolicyCache.isEmergencyUnlocked(packageName, nowMs)) {

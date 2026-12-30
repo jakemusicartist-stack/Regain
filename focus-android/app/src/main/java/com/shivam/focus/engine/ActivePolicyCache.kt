@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class PolicySnapshot(
     val focusBlockedPackages: Set<String> = emptySet(),
+    val socialMediaBlockedPackages: Set<String> = emptySet(),
     val routineBlockedPackages: Set<String> = emptySet(),
     val limitExceededPackages: Set<String> = emptySet(),
     val emergencyUnlockUntilMs: Map<String, Long> = emptyMap(),
@@ -69,10 +70,12 @@ data class PolicySnapshot(
             if (!isBreakActive) {
                 if (isFocusWorkActive) {
                     out.addAll(focusBlockedPackages)
+                    out.addAll(socialMediaBlockedPackages)
                 }
                 if (activeRoutineId != null) {
                     val routineList = routineBlockedPackages.ifEmpty { focusBlockedPackages }
                     out.addAll(routineList)
+                    out.addAll(socialMediaBlockedPackages)
                 }
             }
             return out

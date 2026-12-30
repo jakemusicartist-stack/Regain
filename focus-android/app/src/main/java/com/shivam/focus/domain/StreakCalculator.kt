@@ -22,7 +22,8 @@ data class StreakSummary(
     val freezesRemainingThisWeek: Int,
     val freezesPerWeek: Int,
     val weekDays: List<WeekRibbonDay>,
-    val latestMilestone: Int?
+    val latestMilestone: Int?,
+    val longestStreak: Int = currentStreak
 )
 
 object StreakCalculator {
@@ -86,7 +87,7 @@ object StreakCalculator {
         var freezesLeft = if (storedFreezeWeekAnchor != currentMonday) freezesPerWeek else storedFreezesRemaining.coerceIn(0, freezesPerWeek)
 
         val dayMap = storedDays.associateBy { it.epochDay }.toMutableMap()
-        val todaySec = creditedFocusSecondsForDay(sessions, todayEpochDay, zoneId)
+        val todaySec = totalFocusedSecondsForDay(sessions, todayEpochDay, zoneId)
         val todayMin = todaySec / 60
         val todayStatus = if (todayMin >= dailyGoalMinutes && dailyGoalMinutes > 0) {
             StreakStatus.COMPLETED
@@ -100,13 +101,14 @@ object StreakCalculator {
             status = todayStatus.name
         )
 
-        // Check backward up to 60 days from yesterday to count streak and apply freezes on current week gaps
+        // Check backward up to 365 days from yesterday to count streak and apply freezes on current week gaps
         var streak = if (todayStatus == StreakStatus.COMPLETED) 1 else 0
         var cursor = todayEpochDay - 1
         var consecutiveNonComplete = 0
         while (cursor >= todayEpochDay - 365) {
             val existing = dayMap[cursor]
-            val creditedMin = existing?.focusedMinutes ?: (creditedFocusSecondsForDay(sessions, cursor, zoneId) / 60)
+            val sessionMin = totalFocusedSecondsForDay(sessions, cursor, zoneId) / 60
+            val creditedMin = maxOf(existing?.focusedMinutes ?: 0, sessionMin)
             val goal = existing?.goalMinutes ?: dailyGoalMinutes
             val status = when {
                 existing?.status == StreakStatus.COMPLETED.name || (goal > 0 && creditedMin >= goal) -> StreakStatus.COMPLETED
@@ -158,6 +160,25 @@ object StreakCalculator {
             )
         }
 
+        // Compute longest historical streak across all stored/computed completed or frozen days
+        val completedEpochs = dayMap.entries
+            .filter { (_, v) ->
+                v.status == StreakStatus.COMPLETED.name ||
+                    v.status == StreakStatus.FROZEN.name ||
+                    (v.goalMinutes > 0 && v.focusedMinutes >= v.goalMinutes)
+            }
+            .map { it.key }
+            .sorted()
+        var longest = 0
+        var run = 0
+        var prevEpoch: Long? = null
+        for (ep in completedEpochs) {
+            run = if (prevEpoch != null && ep == prevEpoch + 1L) run + 1 else 1
+            if (run > longest) longest = run
+            prevEpoch = ep
+        }
+        longest = maxOf(longest, streak)
+
         val milestone = MILESTONES.lastOrNull { streak >= it }
         val summary = StreakSummary(
             currentStreak = streak,
@@ -165,7 +186,8 @@ object StreakCalculator {
             freezesRemainingThisWeek = freezesLeft,
             freezesPerWeek = freezesPerWeek,
             weekDays = weekDays,
-            latestMilestone = milestone
+            latestMilestone = milestone,
+            longestStreak = longest
         )
         return summary to (freezesLeft to currentMonday)
     }

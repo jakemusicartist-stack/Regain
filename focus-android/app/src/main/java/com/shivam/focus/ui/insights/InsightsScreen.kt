@@ -316,7 +316,7 @@ fun InsightsScreen(onOpenTimer: () -> Unit = {}) {
                                 Text("Focus", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(FocusColors.SurfaceElevated))
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF334037)))
                                 Text("Screen", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
                             }
                         }
@@ -370,7 +370,7 @@ fun InsightsScreen(onOpenTimer: () -> Unit = {}) {
                             val baseX = i * slotW + (slotW - groupW) / 2f
                             if (screenH > 0f) {
                                 drawRoundRect(
-                                    color = FocusColors.SurfaceElevated,
+                                    color = androidx.compose.ui.graphics.Color(0xFF334037),
                                     topLeft = Offset(baseX + barW + gap, baselineY - screenH),
                                     size = Size(barW, screenH),
                                     cornerRadius = CornerRadius(8f, 8f)

@@ -90,14 +90,10 @@ fun MiniCompletionRing(
         animationSpec = FocusMotion.ringSpring(),
         label = "miniRing"
     )
-    val cellShape = RoundedCornerShape(12.dp)
+    val cellShape = RoundedCornerShape(14.dp)
     val bgColor = when {
-        isSelected -> FocusColors.AccentPrimaryDim
-        else -> Color.Transparent
-    }
-    val borderColor = when {
-        isToday -> FocusColors.AccentPrimary
-        isSelected -> FocusColors.AccentPrimary.copy(alpha = 0.65f)
+        isSelected -> FocusColors.AccentPrimary.copy(alpha = 0.14f)
+        isToday -> Color(0xFF1A221D)
         else -> Color.Transparent
     }
 
@@ -105,13 +101,8 @@ fun MiniCompletionRing(
         modifier = modifier
             .clip(cellShape)
             .background(bgColor)
-            .border(
-                width = if (isToday || isSelected) 1.2.dp else 0.dp,
-                color = borderColor,
-                shape = cellShape
-            )
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -119,18 +110,22 @@ fun MiniCompletionRing(
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.size(ringSize)) {
-                val strokeW = 2.6.dp.toPx()
+                val strokeW = (if (isToday || isSelected) 3.0.dp else 2.5.dp).toPx()
                 val stroke = Stroke(width = strokeW, cap = StrokeCap.Round)
                 if (isClosed) {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(FocusColors.AccentPrimary.copy(alpha = 0.28f), Color.Transparent),
+                            colors = listOf(FocusColors.AccentPrimary.copy(alpha = 0.30f), Color.Transparent),
                             radius = size.minDimension * 0.62f
                         )
                     )
                 }
                 drawArc(
-                    color = if (isFuture) Color(0xFF1A201C) else Color(0xFF232B25),
+                    color = when {
+                        isToday -> FocusColors.AccentPrimary.copy(alpha = 0.32f)
+                        isFuture -> Color(0xFF1C221E)
+                        else -> Color(0xFF28322B)
+                    },
                     startAngle = -90f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -138,7 +133,7 @@ fun MiniCompletionRing(
                 )
                 if (!isFuture && animatedProgress > 0.01f) {
                     drawArc(
-                        color = if (isClosed) FocusColors.AccentPrimary else FocusColors.AccentPrimary.copy(alpha = 0.85f),
+                        color = if (isClosed) FocusColors.AccentPrimary else FocusColors.AccentPrimary.copy(alpha = 0.90f),
                         startAngle = -90f,
                         sweepAngle = 360f * animatedProgress,
                         useCenter = false,
@@ -152,24 +147,23 @@ fun MiniCompletionRing(
                     fontWeight = if (isToday || isSelected || isClosed) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = when {
-                    isClosed -> FocusColors.AccentPrimary
-                    isToday -> FocusColors.TextPrimary
+                    isClosed || isToday || isSelected -> FocusColors.TextPrimary
                     isFuture -> FocusColors.TextMuted
                     else -> FocusColors.TextSecondary
                 }
             )
         }
-        Spacer(Modifier.height(3.dp))
-        // Subtle indicator dot beneath date for future planned tasks (or closed checkmark dot)
+        Spacer(Modifier.height(4.dp))
         Box(
             modifier = Modifier
-                .size(if (hasPlannedTasks || isClosed) 4.dp else 4.dp)
+                .size(4.dp)
                 .clip(CircleShape)
                 .background(
                     when {
                         hasPlannedTasks && isFuture -> FocusColors.AccentWarning
-                        hasPlannedTasks -> FocusColors.AccentPrimary.copy(alpha = 0.85f)
+                        hasPlannedTasks -> FocusColors.AccentPrimary
                         isClosed -> FocusColors.AccentPrimary
+                        isToday -> FocusColors.AccentPrimary.copy(alpha = 0.7f)
                         else -> Color.Transparent
                     }
                 )
@@ -275,24 +269,29 @@ fun MonthlyCalendarSection(
         }
 
         Spacer(Modifier.height(10.dp))
-        // Minimal uncluttered legend
+        // Pre-attentive legend: solid closed ring, half-arc partial, amber planned dot
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LegendItem(FocusColors.AccentPrimary, "Closed")
-            LegendItem(FocusColors.AccentPrimary.copy(alpha = 0.5f), "Partial")
-            LegendItem(FocusColors.AccentWarning, "Planned")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(FocusColors.AccentPrimary))
+                Text("Goal hit", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Canvas(modifier = Modifier.size(10.dp)) {
+                    val s = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    drawArc(Color(0xFF2B352E), -90f, 360f, false, style = s)
+                    drawArc(FocusColors.AccentPrimary, -90f, 180f, false, style = s)
+                }
+                Text("Partial", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(FocusColors.AccentWarning))
+                Text("Planned", style = MaterialTheme.typography.labelSmall, color = FocusColors.TextSecondary)
+            }
         }
-    }
-}
-
-@Composable
-private fun LegendItem(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = FocusColors.TextMuted)
     }
 }
 

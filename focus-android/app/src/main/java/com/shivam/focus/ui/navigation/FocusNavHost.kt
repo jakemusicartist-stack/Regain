@@ -187,7 +187,17 @@ fun FocusNavHost(
                                     }
                                 ) {
                                     if (route == FocusRoutes.BLOCKS && unreadCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("$unreadCount") } }) {
+                                        val badgeLabel = if (unreadCount > 99) "99+" else "$unreadCount"
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = FocusColors.AccentPrimary,
+                                                    contentColor = FocusColors.CtaWhiteContent
+                                                ) {
+                                                    Text(badgeLabel)
+                                                }
+                                            }
+                                        ) {
                                             Icon(icon, label, tint = itemTint, modifier = Modifier.size(22.dp))
                                         }
                                     } else {
